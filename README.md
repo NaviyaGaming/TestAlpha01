@@ -1,2 +1,63 @@
-# TestAlpha01
-Startup 01
+# TorquePoint — Vehicle Service Center Management System
+
+Two React (Vite) apps + one Node (Express) API + Supabase (Postgres + Auth).
+
+- **Customers (client-app):** register/login with email or Google, pick vehicle + service, book a date & time slot, track status, download PDF invoices, cancel, rate completed jobs, live chat.
+- **Mechanics (admin-app):** see assigned jobs, update status.
+- **Admin (admin-app):** dashboard (stats, charts, search/filter, CSV export, dark mode), change job status (auto-assigns a free mechanic), mark bookings **paid at the counter** (emails the paid invoice), manage service packages, mechanics, holidays/blocked dates, and customer chat.
+
+There is **no online payment**. A booking is confirmed when the customer picks a slot; the invoice shows *Unpaid* until an admin clicks **Mark Paid**.
+
+## Layout
+
+```
+client-app/  Customer site (React + Vite, port 5173): home, register/login (email or Google), booking, history, invoices, chat.
+admin-app/   Staff site (React + Vite, port 5174): admin dashboard + mechanic portal. Staff log in here; customers are refused.
+server/      Shared Express API (port 4100). Uses the Supabase secret key. PDF invoices (pdfkit), email (nodemailer).
+supabase/    schema.sql (tables, auth trigger, RLS, seed) + migrations/.
+```
+
+The two frontends are independent projects (own package.json, .env, build, deploy) that share the API and database.
+
+## Setup
+
+1. **Supabase project**
+   - SQL Editor: run `supabase/schema.sql` (new DB), or `supabase/migrations/*.sql` for an existing one.
+   - Authentication -> URL Configuration: Site URL `http://localhost:5173`; Redirect URLs add `http://localhost:5173/**`.
+2. **Env files** (copy each `.env.example` to `.env`)
+   - `server/.env`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (secret!), SMTP settings.
+   - `client-app/.env` and `admin-app/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key).
+3. **Install & run** (Node 20.6+), each in its own terminal:
+   ```
+   npm run install:all
+   npm run dev:server     # API    http://localhost:4100
+   npm run dev:client     # customers http://localhost:5173
+   npm run dev:admin      # staff     http://localhost:5174
+   ```
+4. **Make yourself admin**: register on the customer site, then in SQL Editor:
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```
+   Mechanics register on the customer site; an admin links them on *Admin -> Mechanics*; they then log in to the admin app.
+
+## Google login (customer site)
+
+1. Google Cloud Console -> APIs & Services -> Credentials -> Create OAuth client ID (Web application).
+   Authorized redirect URI: `https://<your-project>.supabase.co/auth/v1/callback`.
+2. Supabase -> Authentication -> Sign In / Providers -> Google: enable, paste Client ID and Client Secret.
+
+## Production
+
+`npm run build` builds `client-app/dist` and `admin-app/dist`; host each as a static site (any SPA host).
+Run the API with `npm --prefix server start`. In `server/.env` set `APP_URL` (customer site URL, used in emails) and
+`CORS_ORIGINS` (both site origins). In each app's `.env` set `VITE_API_URL` to the API origin.
+
+## Tests
+
+`npm test` — business rules (dates, slots, mileage reminder, CSV escaping).
+
+## Booking statuses
+
+`Booked → Vehicle Received → Awaiting Parts → In Progress → Ready for Pickup → Completed` (or `Cancelled`).
+A mechanic is auto-assigned when a job enters Vehicle Received / Awaiting Parts / In Progress and freed when it leaves them.
+Customers can cancel while `Booked` or `Vehicle Received`. One booking per slot, 4 slots a day, closed Sundays and blocked dates.

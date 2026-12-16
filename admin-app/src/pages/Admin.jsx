@@ -1,0 +1,396 @@
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { api, download } from '../api';
+import { useAuth } from '../auth';
+import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
+import { STATUSES, money, fmtDate, localDate } from '../lib';
+
+const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
+
+export function AdminLayout() {
+  const { profile, logout } = useAuth();
+  const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
+  useEffect(() => {
+    if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+    localStorage.setItem('theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
+  return <>
+    <header className="top-header">
+      <Brand to="/" suffix="Admin" />
+      <nav className="nav">
+        <NavLink to="/" end>Dashboard</NavLink>
+        <NavLink to="/services">Services</NavLink>
+        <NavLink to="/mechanics">Staff</NavLink>
+        <NavLink to="/calendar">Calendar</NavLink>
+        <NavLink to="/chat">Messages</NavLink>
+        <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
+        <span className="muted small">{profile.email}</span>
+        <button className="link danger" onClick={logout}>Logout</button>
+      </nav>
+    </header>
+    <main className="container wide"><Outlet /></main>
+  </>;
+}
+
+function useMsg() {
+  const [msg, setMsg] = useState('');
+  const el = msg && <p className="toast" onClick={() => setMsg('')}>{msg}</p>;
+  return [el, setMsg];
+}
+
+export function Dashboard() {
+  const [stats, setStats] = useState(null);
+  const [rows, setRows] = useState(null);
+  const [filter, setFilter] = useState({ search: '', status: '' });
+  const [toast, setMsg] = useMsg();
+  const qs = () => new URLSearchParams(filter).toString();
+
+  const loadStats = () => api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message));
+  const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
+  useEffect(() => { loadStats(); loadRows(); }, []);
+  const reload = () => { loadStats(); loadRows(); };
+
+  async function act(promise) {
+    try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
+    reload();
+  }
+  const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
+  const markPaid = id => confirm(`Mark #INV-${id} as paid and email the invoice?`) && act(api(`/admin/bookings/${id}/paid`, { method: 'POST' }));
+
+  if (!stats) return toast || <p className="muted">Loading...</p>;
+  const available = stats.mechanics.filter(m => m.is_available).length;
+  return <>
+    {toast}
+    <div className="page-head"><h1>Service Center Overview</h1></div>
+
+    <div className="card mech-team">
+      <div>
+        <div className="stat-label">MECHANIC TEAM STATUS</div>
+        <div className="mech-list">
+          {stats.mechanics.map(m => <span key={m.id} className="mech-item"><span className={'mech-dot ' + (m.is_available ? 'on' : 'off')} />{m.name} <span className="muted small">({m.is_available ? 'Available' : 'Busy'})</span></span>)}
+        </div>
+      </div>
+      <div className="center"><div className="stat-value">{available} / {stats.mechanics.length}</div><div className="stat-label">Available Now</div></div>
+    </div>
+
+    <div className="stats-grid">
+      <div className="card stat-card"><i className="fa-solid fa-car-side" /><div className="stat-label">TOTAL BOOKINGS</div><div className="stat-value">{stats.totalBookings}</div></div>
+      <div className="card stat-card"><i className="fa-solid fa-arrow-trend-up success" /><div className="stat-label">REVENUE (PAID)</div><div className="stat-value">{money(stats.totalRevenue)}</div></div>
+      <div className="card stat-card"><i className="fa-solid fa-hourglass-half warning" /><div className="stat-label">UNPAID BOOKINGS</div><div className="stat-value">{stats.unpaid}</div></div>
+    </div>
+
+    <div className="charts-grid">
+      <div className="card"><h3>Revenue (Last 7 Days)</h3>
+        <ChartBox config={{
+          type: 'bar',
+          data: { labels: Object.keys(stats.revenue).map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })),
+            datasets: [{ label: 'Revenue (Rs.)', data: Object.values(stats.revenue), backgroundColor: 'rgba(0,82,204,0.6)', borderRadius: 4 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+        }} />
+      </div>
+      <div className="card"><h3>Most Popular Services</h3>
+        <ChartBox config={{
+          type: 'pie',
+          data: { labels: Object.keys(stats.popular), datasets: [{ data: Object.values(stats.popular), backgroundColor: PALETTE }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
+        }} />
+      </div>
+    </div>
+
+    <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
+      <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
+      <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>
+        <option value="">All active</option>{[...STATUSES, 'Cancelled'].map(s => <option key={s}>{s}</option>)}
+      </select>
+      <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
+      <button type="button" className="btn btn-outline" onClick={() => download('/admin/export.csv?' + qs(), 'torquepoint_bookings.csv')}><i className="fa-solid fa-file-csv" /> Export CSV</button>
+    </form>
+
+    <div className="table-card">
+      <table className="data-table">
+        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Mechanic</th><th>Status</th><th>Payment</th></tr></thead>
+        <tbody>
+          {rows?.length === 0 && <tr><td colSpan={8} className="center muted">No bookings found.</td></tr>}
+          {rows?.map(b => (
+            <tr key={b.id}>
+              <td className="mono">#INV-{b.id}</td>
+              <td>{b.profiles?.name}<div className="muted small">{b.profiles?.email}</div></td>
+              <td>{b.vehicle_details}<div className="muted small">{b.vehicle_mileage} km</div></td>
+              <td>{b.service_name}<div className="mono small">{money(b.price)}</div></td>
+              <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
+              <td>{b.mechanics?.name ? <span className="badge badge-info">{b.mechanics.name}</span> : <span className="muted">Unassigned</span>}</td>
+              <td>{b.status === 'Cancelled' ? <span className="badge badge-danger">Cancelled</span> :
+                <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>}</td>
+              <td className="actions">
+                {b.paid_at ? <span className="badge badge-success">Paid</span>
+                  : b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark Paid</button>}
+                <button className="btn-sm" title="Invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <div className="card">
+      <h3>Customer Feedback & Ratings</h3>
+      {stats.ratings.length === 0 ? <p className="muted center">No customer ratings yet.</p> : (
+        <div className="ratings-grid">
+          {stats.ratings.map((r, i) => (
+            <div key={i} className="rating-card">
+              <div className="row between"><strong>{r.profiles?.name || 'Customer'}</strong>
+                <span className="stars-static">{[1, 2, 3, 4, 5].map(n => <i key={n} className={(n <= r.rating ? 'fa-solid' : 'fa-regular') + ' fa-star'} />)}</span></div>
+              <p className="muted small"><i className="fa-solid fa-car" /> {r.bookings?.vehicle_details} | <i className="fa-solid fa-wrench" /> {r.bookings?.service_name}</p>
+              <p><em>"{r.review || 'No written review provided.'}"</em></p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  </>;
+}
+
+export function AdminServices() {
+  const [list, setList] = useState([]);
+  const [toast, setMsg] = useMsg();
+  const load = () => api('/admin/services').then(setList).catch(e => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+
+  async function add(e) {
+    e.preventDefault();
+    const form = e.target;
+    try { await api('/admin/services', { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.reset(); setMsg('Service added.'); load(); }
+    catch (err) { setMsg(err.message); }
+  }
+  async function remove(s) {
+    if (!confirm(`Delete "${s.service_name}"? Existing bookings keep their price.`)) return;
+    try { await api(`/admin/services/${s.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
+  }
+
+  return <>
+    {toast}
+    <h1>Service Packages & Pricing</h1>
+    <form className="card form-grid" onSubmit={add}>
+      <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span><input name="model" placeholder="e.g., Corolla" /></label>
+      <label>Service Name<input name="service_name" required placeholder="e.g., AC Service" /></label>
+      <label>Price (Rs.)<input name="price" required inputMode="decimal" placeholder="e.g., 7500" /></label>
+      <label>Est. Time<input name="est_time" required placeholder="e.g., 2 Hours" /></label>
+      <label className="span2">Description<input name="description" placeholder="Brief description of service" /></label>
+      <button className="btn"><i className="fa-solid fa-plus" /> Add</button>
+    </form>
+    <p className="muted small">A model with its own packages shows only those; every other vehicle sees the "All vehicles" packages.</p>
+    <div className="table-card">
+      <table className="data-table">
+        <thead><tr><th>Applies To</th><th>Service</th><th>Description</th><th>Price</th><th>Time</th><th /></tr></thead>
+        <tbody>{list.map(s => (
+          <tr key={s.id}>
+            <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}</td>
+            <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
+            <td><button className="btn-sm danger" onClick={() => remove(s)}><i className="fa-solid fa-trash" /> Delete</button></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </>;
+}
+
+export function AdminMechanics() {
+  const { profile } = useAuth();
+  const [data, setData] = useState({ mechanics: [], customers: [], admins: [] });
+  const [toast, setMsg] = useMsg();
+  const load = () => api('/admin/mechanics').then(setData).catch(e => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+
+  const submit = (path) => async e => {
+    e.preventDefault();
+    const form = e.target;
+    try { const r = await api(path, { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.reset(); setMsg(r.message || 'Saved.'); load(); }
+    catch (err) { setMsg(err.message); }
+  };
+  async function removeAdmin(a) {
+    if (!confirm(`Remove admin access from ${a.email}? They become a normal customer account.`)) return;
+    try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
+  }
+
+  return <>
+    {toast}
+    <h1>Staff & Mechanics</h1>
+    <form className="card row" onSubmit={submit('/admin/mechanics')}>
+      <input name="name" className="grow" required placeholder="New mechanic's full name..." />
+      <button className="btn"><i className="fa-solid fa-plus" /> Add Mechanic</button>
+    </form>
+    <form className="card stack" onSubmit={submit('/admin/mechanics/grant')}>
+      <h3>Grant Mechanic Portal Access</h3>
+      <p className="muted small">The mechanic first registers a normal account; then link it to their mechanic profile here.</p>
+      <div className="row">
+        <select name="user_id" required className="grow"><option value="">-- Select User --</option>
+          {data.customers.map(c => <option key={c.id} value={c.id}>{c.email}{c.name ? ` (${c.name})` : ''}</option>)}</select>
+        <select name="mechanic_id" required className="grow"><option value="">-- Mechanic Profile --</option>
+          {data.mechanics.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+        <button className="btn"><i className="fa-solid fa-key" /> Grant Access</button>
+      </div>
+    </form>
+    <form className="card stack" onSubmit={submit('/admin/admins')}>
+      <h3>Admins</h3>
+      <p className="muted small">Promote a registered customer account to admin. They sign in to this admin site with their own password.</p>
+      <div className="row">
+        <select name="user_id" required className="grow"><option value="">-- Select User --</option>
+          {data.customers.map(c => <option key={c.id} value={c.id}>{c.email}{c.name ? ` (${c.name})` : ''}</option>)}</select>
+        <button className="btn" onClick={e => !confirm('Give this user full admin access?') && e.preventDefault()}><i className="fa-solid fa-user-shield" /> Make Admin</button>
+      </div>
+      {data.admins.map(a => (
+        <div key={a.id} className="row between list-row">
+          <span><i className="fa-solid fa-user-shield muted" /> {a.email}{a.name ? <span className="muted small"> ({a.name})</span> : ''}</span>
+          {a.id === profile.id ? <span className="muted small">You</span> :
+            <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)}>Remove admin</button>}
+        </div>
+      ))}
+    </form>
+    <div className="table-card">
+      <table className="data-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Login</th><th>Status</th></tr></thead>
+        <tbody>{data.mechanics.map(m => (
+          <tr key={m.id}>
+            <td className="mono">#{m.id}</td><td>{m.name}</td>
+            <td className="muted small">{m.profiles?.map(p => p.email).join(', ') || 'No login yet'}</td>
+            <td><span className={'badge ' + (m.is_available ? 'badge-success' : 'badge-warning')}>{m.is_available ? 'Available' : 'Busy'}</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </>;
+}
+
+export function AdminCalendar() {
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const [data, setData] = useState({ bookings: [], blocked: [] });
+  const [form, setForm] = useState({ date: '', reason: '' });
+  const [toast, setMsg] = useMsg();
+  const reasonRef = useRef();
+  const load = () => api('/admin/calendar?month=' + month).then(setData).catch(e => setMsg(e.message));
+  useEffect(() => { load(); }, [month]);
+
+  const blocked = Object.fromEntries(data.blocked.map(b => [b.date, b]));
+  const byDay = {};
+  for (const b of data.bookings) (byDay[b.booking_date] ??= []).push(b);
+  const today = localDate();
+
+  async function block(e) {
+    e.preventDefault();
+    try { await api('/admin/blocked', { method: 'POST', body: form }); setForm({ date: '', reason: '' }); load(); } catch (err) { setMsg(err.message); }
+  }
+  async function unblock(b) {
+    if (!confirm(`Unblock ${fmtDate(b.date)}?`)) return;
+    try { await api(`/admin/blocked/${b.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
+  }
+
+  return <>
+    {toast}
+    <h1>Manage Garage Calendar</h1>
+    <div className="book-layout admin-cal">
+      <MonthCalendar month={month} setMonth={setMonth} dayProps={d => ({
+        className: [d < today && 'past', blocked[d] && 'blocked'].filter(Boolean).join(' '),
+        onClick: () => { if (!blocked[d]) { setForm(f => ({ ...f, date: d })); reasonRef.current?.focus(); } },
+        children: <>
+          {blocked[d] && <div className="tag">{blocked[d].reason}</div>}
+          {byDay[d]?.map(b => <div key={b.id} className="inv-badge" title={`${b.booking_time} · ${b.status}`}>#INV-{b.id}</div>)}
+        </>,
+      })} />
+      <div>
+        <form className="card stack" onSubmit={block}>
+          <h3>Block a Date</h3>
+          <label>Date to Block<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
+          <label>Reason<input ref={reasonRef} placeholder="e.g., Poya Day" value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
+          <button className="btn danger-bg"><i className="fa-solid fa-ban" /> Block Date</button>
+        </form>
+        <div className="card">
+          <h3>Blocked Dates</h3>
+          {data.blocked.length === 0 && <p className="muted">No dates blocked.</p>}
+          {data.blocked.map(b => (
+            <div key={b.id} className="row between list-row">
+              <span className="mono danger small">{fmtDate(b.date)}</span><span className="muted small grow">{b.reason}</span>
+              <button className="btn-sm danger" onClick={() => unblock(b)} aria-label="Unblock"><i className="fa-solid fa-trash" /></button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </>;
+}
+
+export function AdminChat() {
+  const [sessions, setSessions] = useState([]);
+  const [active, setActive] = useState(null);
+  const [chat, setChat] = useState(null);
+  const [text, setText] = useState('');
+  const [toast, setMsg] = useMsg();
+  const lastId = useRef(0), log = useRef(), activeRef = useRef(null);
+  activeRef.current = active;
+
+  usePoll(() => api('/admin/chats').then(setSessions).catch(() => {}), 5000);
+  usePoll(async () => {
+    if (!active) return;
+    try {
+      const data = await api(`/admin/chats/${active}?after=${lastId.current}`);
+      if (data.id !== activeRef.current) return; // user switched conversation mid-request
+      setChat(c => ({ ...data, messages: [...(c?.id === data.id ? c.messages : []), ...data.messages] }));
+      if (data.messages.length) {
+        lastId.current = data.messages.at(-1).id;
+        setTimeout(() => log.current && (log.current.scrollTop = log.current.scrollHeight));
+      }
+    } catch (e) { setMsg(e.message); }
+  }, 2500, [active]);
+
+  const open = id => { lastId.current = 0; setChat(null); setActive(id); };
+  async function send(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    try { await api(`/admin/chats/${active}`, { method: 'POST', body: { message: text } }); setText(''); } catch (err) { setMsg(err.message); }
+  }
+  async function setStatus(status) {
+    try { await api(`/admin/chats/${active}`, { method: 'PATCH', body: { status } }); setChat(c => ({ ...c, status })); } catch (err) { setMsg(err.message); }
+  }
+  async function remove() {
+    if (!confirm('Delete this conversation and all its messages?')) return;
+    try { await api(`/admin/chats/${active}`, { method: 'DELETE' }); setActive(null); setChat(null); } catch (err) { setMsg(err.message); }
+  }
+
+  return <>
+    {toast}
+    <h1>Customer Messages</h1>
+    <div className="chat-admin">
+      <div className="card chat-list">
+        {sessions.length === 0 && <p className="muted">No conversations yet.</p>}
+        {sessions.map(s => (
+          <button key={s.id} className={'chat-item' + (s.id === active ? ' active' : '')} onClick={() => open(s.id)}>
+            <div className="row between">
+              <strong>{s.online && <span className="mech-dot on" />}{s.first_name} {s.last_name}</strong>
+              {s.unread > 0 && <span className="badge badge-danger">{s.unread}</span>}
+            </div>
+            <div className="muted small ellipsis">{s.last_message}</div>
+            <div className="muted small">{s.status === 'closed' ? 'Closed · ' : ''}{new Date(s.last_activity).toLocaleString()}</div>
+          </button>
+        ))}
+      </div>
+      <div className="card chat-main">
+        {!chat ? <p className="muted center">{active ? 'Loading...' : 'Select a conversation.'}</p> : <>
+          <div className="row between chat-head">
+            <div><strong>{chat.first_name} {chat.last_name}</strong> <span className="muted small">{chat.email} · {chat.online ? 'Online' : 'Offline'}</span></div>
+            <div className="row">
+              <button className="btn-sm" onClick={() => setStatus(chat.status === 'open' ? 'closed' : 'open')}>{chat.status === 'open' ? 'Close chat' : 'Reopen'}</button>
+              <button className="btn-sm danger" onClick={remove}><i className="fa-solid fa-trash" /></button>
+            </div>
+          </div>
+          <div className="chat-log tall" ref={log}>
+            {chat.messages.map(m => <div key={m.id} className={'msg ' + (m.sender === 'admin' ? 'user' : 'admin')}>{m.message}<time>{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>)}
+          </div>
+          <form className="composer" onSubmit={send}>
+            <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a reply..." maxLength={2000} />
+            <button className="btn"><i className="fa-solid fa-paper-plane" /></button>
+          </form>
+        </>}
+      </div>
+    </div>
+  </>;
+}

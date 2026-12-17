@@ -206,3 +206,8 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 
 .staff-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at 70% 40%, #0052CC 0%, #003399 60%, #002266 100%); }
 .staff-login .card { width: 100%; max-width: 400px; }
+
+.btn-google { background: var(--surface); color: var(--text); border-color: var(--border); }
+.btn-google:hover { background: var(--bg); }
+.divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }

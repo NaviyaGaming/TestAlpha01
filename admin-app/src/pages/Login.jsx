@@ -11,6 +11,12 @@ export function Login() {
 
   if (!loading && profile && profile.role !== 'customer') return <Navigate to={from || homeFor(profile.role)} replace />;
 
+  async function google() {
+    setError('');
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/login' } });
+    if (error) setError(error.message);
+  }
+
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setError('');
@@ -26,6 +32,10 @@ export function Login() {
         <div className="brand"><img src="/logo.png" alt="" /><h2>Torque<span>Point</span> <small>Staff</small></h2></div>
         <p className="muted">Admin and mechanic portal.</p>
         {profile?.role === 'customer' && <p className="alert">{profile.email} is a customer account, not staff.</p>}
+        <button type="button" className="btn btn-google btn-lg" onClick={google}>
+          <i className="fa-brands fa-google" /> Continue with Google
+        </button>
+        <div className="divider"><span>or</span></div>
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
         <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
         {error && <p className="alert">{error}</p>}

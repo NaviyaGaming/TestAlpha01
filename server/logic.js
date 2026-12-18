@@ -8,7 +8,7 @@ export const CANCELLABLE = ['Booked', 'Vehicle Received'];
 // While a job is in one of these, it holds a mechanic.
 export const NEEDS_MECHANIC = ['Vehicle Received', 'Awaiting Parts', 'In Progress'];
 
-// Server-local calendar date as YYYY-MM-DD.
+// Shop-local calendar date as YYYY-MM-DD (index.js pins TZ to SHOP_TZ).
 export const today = () => new Date().toLocaleDateString('en-CA');
 
 // Returns an error message, or null if the date can be booked
@@ -43,7 +43,7 @@ export function toCsv(rows) {
   return rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
-// True if the slot on that date has already started (server local time).
+// True if the slot on that date has already started (shop local time).
 export function slotStarted(date, slot, now = new Date()) {
   const [, h, m, ap] = /^(\d{2}):(\d{2}) (AM|PM)/.exec(slot);
   const hour = (+h % 12) + (ap === 'PM' ? 12 : 0);

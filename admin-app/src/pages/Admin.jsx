@@ -213,6 +213,11 @@ export function AdminMechanics() {
     try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
   }
 
+  async function del(path, question) {
+    if (!confirm(question)) return;
+    try { setMsg((await api(path, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
+  }
+
   return <>
     {toast}
     <h1>Staff & Mechanics</h1>
@@ -249,12 +254,15 @@ export function AdminMechanics() {
     </form>
     <div className="table-card">
       <table className="data-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Login</th><th>Status</th></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Login</th><th>Status</th><th></th></tr></thead>
         <tbody>{data.mechanics.map(m => (
           <tr key={m.id}>
             <td className="mono">#{m.id}</td><td>{m.name}</td>
-            <td className="muted small">{m.profiles?.map(p => p.email).join(', ') || 'No login yet'}</td>
+            <td className="muted small">{m.profiles?.length ? m.profiles.map(p => (
+              <div key={p.id}>{p.email} <button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/access/${p.id}`, `Remove mechanic portal access from ${p.email}?`)}>Revoke</button></div>
+            )) : 'No login yet'}</td>
             <td><span className={'badge ' + (m.is_available ? 'badge-success' : 'badge-warning')}>{m.is_available ? 'Available' : 'Busy'}</span></td>
+            <td><button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/${m.id}`, `Remove mechanic ${m.name}? Their login (if any) becomes a customer account.`)}>Remove</button></td>
           </tr>
         ))}</tbody>
       </table>

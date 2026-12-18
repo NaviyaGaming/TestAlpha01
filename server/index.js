@@ -7,7 +7,9 @@ import {
 } from './logic.js';
 import { invoicePdf, sendMail, esc } from './docs.js';
 
-const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, APP_URL = 'http://localhost:5173', CORS_ORIGINS = '' } = process.env;
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, APP_URL = 'http://localhost:5173', CORS_ORIGINS = '', TRUST_PROXY } = process.env;
+// All "today", slot and dashboard dates are the shop's local time, wherever the API is hosted.
+process.env.TZ = process.env.SHOP_TZ || 'Asia/Colombo';
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY. Copy server/.env.example to server/.env.');
   process.exit(1);
@@ -21,6 +23,18 @@ const fail = (status, message) => { throw new HttpError(status, message); };
 
 const app = express();
 app.use(express.json({ limit: '50kb' }));
+if (TRUST_PROXY) app.set('trust proxy', 1); // behind Render/Railway etc., so req.ip is the visitor, not the proxy
+
+// ponytail: in-memory per-IP limiter; resets on restart and is per-process. Move to Redis if the API ever runs on several instances.
+const hits = new Map();
+const rateLimit = (max, windowMs) => (req, res, next) => {
+  const key = req.route.path + '|' + req.ip, now = Date.now();
+  const recent = (hits.get(key) || []).filter(t => now - t < windowMs);
+  if (recent.length >= max) return res.status(429).json({ error: 'Too many messages. Please wait a few minutes and try again.' });
+  recent.push(now); hits.set(key, recent);
+  if (hits.size > 10000) hits.clear();
+  next();
+};
 
 // Client and admin apps are deployed separately; allow their origins (dev uses the Vite proxy instead).
 const allowed = CORS_ORIGINS.split(',').map(s => s.trim()).filter(Boolean);
@@ -165,6 +179,8 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
   if (!STATUSES.includes(status)) fail(400, 'Invalid status.');
   const b = await getBooking(req.params.id);
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
+  if (b.status === 'Completed') fail(400, 'This job is already completed and can no longer be changed.');
+  if (status === b.status) fail(400, `The job is already '${status}'.`);
   if (req.user.role === 'mechanic') {
     if (!req.user.mechanic_id || b.assigned_mechanic_id !== req.user.mechanic_id) fail(403, 'This job is not assigned to you.');
     if (!MECHANIC_STATUSES.includes(status)) fail(403, `Mechanics can only set: ${MECHANIC_STATUSES.join(', ')}.`);
@@ -182,7 +198,12 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
     update.assigned_mechanic_id = null;
     message += ' Mechanic is now available.';
   }
-  must(await db.from('bookings').update(update).eq('id', b.id));
+  // Conditional on the status we read, so two simultaneous changes can't both send emails.
+  const changed = must(await db.from('bookings').update(update).eq('id', b.id).eq('status', b.status).select('id'));
+  if (!changed.length) {
+    if (update.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', update.assigned_mechanic_id));
+    fail(409, 'Someone else just changed this job. Refresh and try again.');
+  }
 
   const v = esc(b.vehicle_details), to = b.profiles.email;
   if (status === 'Completed') {
@@ -216,7 +237,8 @@ app.post('/api/admin/bookings/:id/paid', admin, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
   if (b.paid_at) fail(400, 'Already marked as paid.');
-  const paid = must(await db.from('bookings').update({ paid_at: new Date().toISOString() }).eq('id', b.id).is('paid_at', null).select().single());
+  const paid = must(await db.from('bookings').update({ paid_at: new Date().toISOString() }).eq('id', b.id).is('paid_at', null).select().maybeSingle());
+  if (!paid) fail(400, 'Already marked as paid.');
   const pdf = await invoicePdf(paid, b.profiles);
   sendMail(b.profiles.email, `Payment Received - Invoice #INV-${b.id}`,
     `<h2>Thank you for your payment!</h2><p>We received ${money(b.price)} for ${esc(b.service_name)} (${esc(b.vehicle_details)}).</p>
@@ -287,7 +309,7 @@ app.delete('/api/admin/services/:id', admin, async (req, res) => {
 });
 
 app.get('/api/admin/mechanics', admin, async (req, res) => res.json({
-  mechanics: must(await db.from('mechanics').select('*, profiles(email)').order('id')),
+  mechanics: must(await db.from('mechanics').select('*, profiles(id, email)').order('id')),
   customers: must(await db.from('profiles').select('id, email, name').eq('role', 'customer').order('email')),
   admins: must(await db.from('profiles').select('id, email, name').eq('role', 'admin').order('email')),
 }));
@@ -313,8 +335,26 @@ app.post('/api/admin/mechanics', admin, async (req, res) => {
 app.post('/api/admin/mechanics/grant', admin, async (req, res) => {
   const { user_id, mechanic_id } = req.body;
   if (!user_id || !mechanic_id) fail(400, 'Pick a user and a mechanic profile.');
-  must(await db.from('profiles').update({ role: 'mechanic', mechanic_id }).eq('id', user_id).eq('role', 'customer'));
-  res.json({ message: 'Mechanic portal access granted.' });
+  const linked = must(await db.from('profiles').select('email').eq('mechanic_id', mechanic_id).maybeSingle());
+  if (linked) fail(400, `That mechanic profile is already linked to ${linked.email}.`);
+  const done = must(await db.from('profiles').update({ role: 'mechanic', mechanic_id }).eq('id', user_id).eq('role', 'customer').select('email'));
+  if (!done.length) fail(400, 'Pick a registered customer account.');
+  res.json({ message: `Mechanic portal access granted to ${done[0].email}.` });
+});
+
+app.delete('/api/admin/mechanics/access/:userId', admin, async (req, res) => {
+  const done = must(await db.from('profiles').update({ role: 'customer', mechanic_id: null })
+    .eq('id', req.params.userId).eq('role', 'mechanic').select('email'));
+  if (!done.length) fail(404, 'Mechanic login not found.');
+  res.json({ message: `${done[0].email} no longer has mechanic access.` });
+});
+
+app.delete('/api/admin/mechanics/:id', admin, async (req, res) => {
+  const m = must(await db.from('mechanics').select('is_available').eq('id', req.params.id).maybeSingle()) || fail(404, 'Mechanic not found.');
+  if (!m.is_available) fail(400, 'This mechanic is on a job. Finish or reassign it first.');
+  must(await db.from('profiles').update({ role: 'customer', mechanic_id: null }).eq('mechanic_id', req.params.id));
+  must(await db.from('mechanics').delete().eq('id', req.params.id));
+  res.json({ message: 'Mechanic removed.' });
 });
 
 app.get('/api/admin/calendar', admin, async (req, res) => {
@@ -348,7 +388,7 @@ async function chatByToken(token) {
 const chatMessages = async (sessionId, after) => must(await db.from('chat_messages')
   .select('id, sender, message, created_at').eq('session_id', sessionId).gt('id', parseInt(after) || 0).order('id').limit(200));
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', rateLimit(3, 10 * 60e3), async (req, res) => {
   if (req.body.website) return res.json({ token: null }); // honeypot field: bots fill it
   const first = clean(req.body.first_name, 60), last = clean(req.body.last_name, 60);
   const email = clean(req.body.email, 150), message = clean(req.body.message, 2000);
@@ -367,7 +407,7 @@ app.get('/api/chat/:token', async (req, res) => {
   res.json({ status: s.status, messages: await chatMessages(s.id, req.query.after) });
 });
 
-app.post('/api/chat/:token', async (req, res) => {
+app.post('/api/chat/:token', rateLimit(30, 10 * 60e3), async (req, res) => {
   const s = await chatByToken(req.params.token);
   if (s.status !== 'open') fail(403, 'This chat is closed.');
   const message = clean(req.body.message, 2000) || fail(422, 'Message is empty.');

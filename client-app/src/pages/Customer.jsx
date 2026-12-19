@@ -42,10 +42,18 @@ function VehicleFields({ value: v, change }) {
       </label>
     </div>
     <section className="registration-fields">
-      <h3>Registration &amp; fuel</h3>
+      <h3>Registration, fuel &amp; color</h3>
       <div className="filter-box">
         <label>Number plate
           <input required maxLength={20} placeholder="e.g. CAB-1234" value={v.plate_no || ''} onChange={e => change('plate_no', e.target.value.toUpperCase())} />
+        </label>
+        <label>Vehicle color (optional)
+          <input list="vehicle-colors" maxLength={30} placeholder="Select or enter a color"
+            value={v.color ?? ''} onChange={e => change('color', e.target.value)} />
+          <datalist id="vehicle-colors">
+            {['White', 'Pearl White', 'Black', 'Silver', 'Gray', 'Blue', 'Red', 'Green', 'Brown', 'Beige', 'Gold', 'Orange', 'Yellow', 'Purple', 'Maroon'].map(color =>
+              <option key={color} value={color} />)}
+          </datalist>
         </label>
         <label>Fuel type
           <select required value={v.fuel || ''} onChange={e => change('fuel', e.target.value)}>
@@ -81,7 +89,7 @@ export function Services() {
   const set = (key, value) => {
     const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
     setV(prev => ({ ...prev, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
-    if (['mileage', 'plate_no'].includes(key)) return;
+    if (['mileage', 'plate_no', 'color'].includes(key)) return;
     if (key === 'fuel') {
       if (services || loading) find(value);
       return;
@@ -114,7 +122,7 @@ export function Services() {
 
   useEffect(() => { if (saved) find(); }, []);
   const linked = saved && v.plate_no.trim() === saved.plate_no && (!saved.fuel || saved.fuel === v.fuel);
-  const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, v.type === 'suv' ? 'SUV' : v.type, v.plate_no.trim(), v.fuel].filter(Boolean).join(' · ');
+  const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, v.type === 'suv' ? 'SUV' : v.type, v.plate_no.trim(), v.fuel, v.color?.trim()].filter(Boolean).join(' · ');
   const ready = v.plate_no.trim() && v.fuel && (!v.mileage || (+v.mileage >= 0 && Number.isInteger(+v.mileage)));
   return (
     <Page>
@@ -217,7 +225,6 @@ export function Garage() {
         <VehicleFields value={form} change={set} />
         <div className="filter-box">
           {input('vin', 'Chassis / VIN', { maxLength: 30, placeholder: 'Optional' })}
-          {input('color', 'Colour', { maxLength: 30, placeholder: 'Optional' })}
           <label>Transmission<select value={form.transmission ?? ''} onChange={e => setForm({ ...form, transmission: e.target.value })}>
             <option value="">-- Select --</option>{['Automatic', 'Manual'].map(o => <option key={o}>{o}</option>)}
           </select></label>

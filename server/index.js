@@ -180,7 +180,7 @@ app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
 
 app.post('/api/bookings', auth, async (req, res) => {
   const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
-  const vehicleDetails = clean(vehicle, 200) || fail(400, 'Vehicle details are required.');
+  const vehicleDetails = clean(vehicle, 250) || fail(400, 'Vehicle details are required.');
   validateSlot(date, time);
   const ids = req.body.service_ids ?? [service_id];
   if (!Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0) ||

@@ -189,8 +189,8 @@ app.post('/api/bookings/:id/cancel', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
   if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
-  if (b.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', b.assigned_mechanic_id));
-  must(await db.from('bookings').update({ status: 'Cancelled', assigned_mechanic_id: null }).eq('id', b.id));
+  if (!b.mechanic_ids && b.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', b.assigned_mechanic_id));
+  if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
   res.json({ message: 'Booking cancelled.' });
 });
 
@@ -232,6 +232,34 @@ const STATUS_EMAIL = {
   'Ready for Pickup': v => `Great news! Your ${v} is ready for pickup. Please visit us at your earliest convenience.`,
 };
 
+function teamIds(b) {
+  return b.mechanic_ids ?? (b.assigned_mechanic_id ? [b.assigned_mechanic_id] : []);
+}
+
+async function updateJob(b, fields) {
+  let query = db.from('bookings').update(fields).eq('id', b.id).eq('status', b.status);
+  if (b.mechanic_ids) query = query.eq('mechanic_ids', `{${b.mechanic_ids.join(',')}}`);
+  const result = await query.select('id');
+  if (result.error?.code === 'P0001') fail(409, result.error.message);
+  return must(result);
+}
+
+app.get('/api/admin/team', admin, async (req, res) =>
+  res.json(must(await db.from('mechanics').select('id,name,is_available').order('name'))));
+
+app.patch('/api/admin/bookings/:id/mechanics', admin, async (req, res) => {
+  const b = await getBooking(req.params.id);
+  const ids = req.body?.ids;
+  if (!b.mechanic_ids) fail(409, 'Apply database migration 005 to enable team assignments.');
+  if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length)
+    fail(400, 'Invalid mechanic selection.');
+  if (!['Booked', ...NEEDS_MECHANIC].includes(b.status)) fail(409, 'This job is closed for assignment.');
+  if (JSON.stringify(req.body.previous) !== JSON.stringify(b.mechanic_ids) ||
+      !(await updateJob(b, { mechanic_ids: ids })).length)
+    fail(409, 'This job changed. Review the team and try again.');
+  res.json({ message: 'Mechanics updated.' });
+});
+
 app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (req, res) => {
   const status = req.body.status;
   if (!STATUSES.includes(status)) fail(400, 'Invalid status.');
@@ -240,24 +268,24 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
   if (b.status === 'Completed') fail(400, 'This job is already completed and can no longer be changed.');
   if (status === b.status) fail(400, `The job is already '${status}'.`);
   if (req.user.role === 'mechanic') {
-    if (!req.user.mechanic_id || b.assigned_mechanic_id !== req.user.mechanic_id) fail(403, 'This job is not assigned to you.');
+    if (!req.user.mechanic_id || !teamIds(b).includes(req.user.mechanic_id)) fail(403, 'This job is not assigned to you.');
     if (!MECHANIC_STATUSES.includes(status)) fail(403, `Mechanics can only set: ${MECHANIC_STATUSES.join(', ')}.`);
   }
 
   const update = { status };
   let message = `Status updated to '${status}'.`;
-  if (NEEDS_MECHANIC.includes(status) && !b.assigned_mechanic_id) {
+  if (!b.mechanic_ids && NEEDS_MECHANIC.includes(status) && !b.assigned_mechanic_id) {
     const m = await claimMechanic();
     if (!m) fail(409, 'Cannot start job: all mechanics are currently busy.');
     update.assigned_mechanic_id = m.id;
     message += ` Assigned to mechanic: ${m.name}.`;
-  } else if (!NEEDS_MECHANIC.includes(status) && b.assigned_mechanic_id) {
+  } else if (!b.mechanic_ids && !NEEDS_MECHANIC.includes(status) && b.assigned_mechanic_id) {
     must(await db.from('mechanics').update({ is_available: true }).eq('id', b.assigned_mechanic_id));
     update.assigned_mechanic_id = null;
     message += ' Mechanic is now available.';
   }
   // Conditional on the status we read, so two simultaneous changes can't both send emails.
-  const changed = must(await db.from('bookings').update(update).eq('id', b.id).eq('status', b.status).select('id'));
+  const changed = await updateJob(b, update);
   if (!changed.length) {
     if (update.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', update.assigned_mechanic_id));
     fail(409, 'Someone else just changed this job. Refresh and try again.');
@@ -286,8 +314,13 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
 });
 
 app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
-  res.json(must(await db.from('bookings').select('*, vehicles(*)').eq('assigned_mechanic_id', req.user.mechanic_id ?? -1)
-    .in('status', NEEDS_MECHANIC).order('created_at')));
+  const id = req.user.mechanic_id;
+  if (!id) return res.json([]);
+  const jobs = () => db.from('bookings').select('*, vehicles(*)')
+    .in('status', ['Booked', ...NEEDS_MECHANIC]).order('created_at');
+  const result = await jobs().contains('mechanic_ids', [id]);
+  // Existing databases can still serve individual jobs before migration 005.
+  res.json(must(result.error?.code === '42703' ? await jobs().eq('assigned_mechanic_id', id) : result));
 });
 
 // ---------- admin ----------
@@ -307,7 +340,9 @@ app.post('/api/admin/bookings/:id/paid', admin, async (req, res) => {
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
 async function adminBookings({ search = '', status = '' }) {
-  const all = must(await db.from('bookings').select('*, profiles(name, email), mechanics(name), vehicles(*)').order('created_at', { ascending: false }));
+  const all = must(await db.from('bookings').select('*, profiles(name, email), vehicles(*)').order('created_at', { ascending: false }));
+  const names = new Map(must(await db.from('mechanics').select('id,name')).map(m => [m.id, m.name]));
+  for (const b of all) b.team = teamIds(b).map(id => names.get(id)).filter(Boolean);
   const s = String(search).toLowerCase();
   return all.filter(b =>
     (status ? b.status === status : b.status !== 'Cancelled') &&
@@ -319,7 +354,7 @@ app.get('/api/admin/bookings', admin, async (req, res) => res.json(await adminBo
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [
     `INV-${b.id}`, b.profiles?.email, b.vehicle_details, b.service_name, b.est_time, b.price, b.status,
-    b.paid_at ? 'Paid' : 'Unpaid', b.booking_date, b.booking_time, b.mechanics?.name, b.created_at]);
+    b.paid_at ? 'Paid' : 'Unpaid', b.booking_date, b.booking_time, b.team.join(', '), b.created_at]);
   res.type('csv').attachment('torquepoint_bookings.csv')
     .send(toCsv([['Job ID', 'Customer Email', 'Vehicle', 'Service', 'Est. Time', 'Price', 'Status', 'Payment', 'Date', 'Time', 'Mechanic', 'Created'], ...rows]));
 });

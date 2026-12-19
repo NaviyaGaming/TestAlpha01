@@ -232,3 +232,16 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 
 /* Square icon-only buttons; the label lives in title/aria-label. */
 .btn-sm.icon-only { width: 30px; height: 30px; padding: 0; justify-content: center; font-size: 13px; }
+
+.completed-job { background: rgba(16,185,129,.1); }
+.completed-job td:first-child { box-shadow: inset 4px 0 var(--success); }
+.completed-job .done { background: #047857; color: white; white-space: nowrap; }
+.job-team { display: grid; justify-items: start; gap: 5px; }
+.team-editor { margin: auto; width: min(420px, 94vw); padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); background: var(--surface); }
+.team-editor::backdrop { background: #0f172a80; }
+.team-editor label { flex-direction: row; align-items: center; gap: 10px; }
+.team-editor input { width: 17px; height: 17px; }
+.team-editor .row, .team-editor p, .new-service form { margin-top: 14px; }
+.new-service { margin-bottom: 18px; }
+summary { cursor: pointer; }
+.data-table td.mono { white-space: nowrap; }

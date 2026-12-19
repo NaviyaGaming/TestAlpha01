@@ -77,6 +77,7 @@ create table public.bookings (
   status text not null default 'Booked' check (status in
     ('Booked', 'Vehicle Received', 'Awaiting Parts', 'In Progress', 'Ready for Pickup', 'Completed', 'Cancelled')),
   paid_at timestamptz,                 -- set by admin when the customer pays at the counter
+  mechanic_ids bigint[] not null default '{}',
   assigned_mechanic_id bigint references public.mechanics on delete set null,
   vehicle_mileage integer not null default 0 check (vehicle_mileage >= 0),
   booking_date date not null,
@@ -183,3 +184,42 @@ insert into public.service_packages (model, service_name, description, price, es
 
 -- After you register your own account in the app, make it an admin:
 --   update public.profiles set role = 'admin' where email = 'you@example.com';
+
+-- Claim and release the whole team in the same transaction as the booking.
+create function public.sync_job_team() returns trigger language plpgsql
+set search_path = public as $$
+declare
+  previous bigint[] := '{}';
+  candidate bigint;
+begin
+  if tg_op <> 'INSERT' then previous := old.mechanic_ids; end if;
+  if tg_op = 'DELETE' then
+    update mechanics set is_available = true where id = any(previous);
+    return old;
+  end if;
+  if new.status in ('Ready for Pickup', 'Completed', 'Cancelled')
+     or (new.status = 'Booked' and tg_op = 'UPDATE' and old.status <> 'Booked') then
+    new.mechanic_ids := '{}';
+  elsif new.status in ('Vehicle Received', 'Awaiting Parts', 'In Progress')
+        and cardinality(new.mechanic_ids) = 0
+        and (tg_op = 'INSERT' or old.status is distinct from new.status) then
+    select id into candidate from mechanics where is_available order by id limit 1 for update skip locked;
+    if candidate is null then raise exception 'All mechanics are busy.'; end if;
+    new.mechanic_ids := array[candidate];
+  end if;
+  if cardinality(new.mechanic_ids) <> (select count(distinct id) from unnest(new.mechanic_ids) as ids(id)) then
+    raise exception 'Invalid mechanic selection.';
+  end if;
+  foreach candidate in array new.mechanic_ids loop
+    if not (candidate = any(previous)) then
+      update mechanics set is_available = false where id = candidate and is_available;
+      if not found then raise exception 'A selected mechanic is no longer available.'; end if;
+    end if;
+  end loop;
+  update mechanics set is_available = true where id = any(previous) and not (id = any(new.mechanic_ids));
+  new.assigned_mechanic_id := new.mechanic_ids[1];
+  return new;
+end;
+$$;
+create trigger booking_team before insert or update of status, mechanic_ids or delete on public.bookings
+for each row execute function public.sync_job_team();

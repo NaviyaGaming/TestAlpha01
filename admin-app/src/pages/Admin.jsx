@@ -20,6 +20,7 @@ export function AdminLayout() {
       <Brand to="/" suffix="Admin" />
       <nav>
         <NavLink to="/" end><i className="fa-solid fa-gauge" /> Dashboard</NavLink>
+        <NavLink to="/job-cards"><i className="fa-solid fa-clipboard-list" /> Job Cards</NavLink>
         <NavLink to="/services"><i className="fa-solid fa-screwdriver-wrench" /> Services</NavLink>
         <NavLink to="/mechanics"><i className="fa-solid fa-users" /> Staff</NavLink>
         <NavLink to="/calendar"><i className="fa-solid fa-calendar-days" /> Calendar</NavLink>
@@ -45,50 +46,13 @@ function useMsg() {
 
 export function Dashboard() {
   const [stats, setStats] = useState(null);
-  const [rows, setRows] = useState(null);
-  const [jobs, setJobs] = useState(null);
-  const [filter, setFilter] = useState({ search: '', status: '' });
   const [toast, setMsg] = useMsg();
-  const qs = () => new URLSearchParams(filter).toString();
-
-  const loadStats = () => api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message));
-  const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
-  const loadJobs = () => api('/admin/bookings').then(all => setJobs(all.filter(b => b.status !== 'Completed'))).catch(e => setMsg(e.message));
-  useEffect(() => { loadStats(); loadRows(); loadJobs(); }, []);
-  const reload = () => { loadStats(); loadRows(); loadJobs(); };
-
-  async function act(promise) {
-    try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
-    reload();
-  }
-  const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
-  const markPaid = id => confirm(`Mark #INV-${id} as paid and email the invoice?`) && act(api(`/admin/bookings/${id}/paid`, { method: 'POST' }));
-
+  useEffect(() => { api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message)); }, []);
   if (!stats) return toast || <p className="muted">Loading...</p>;
   const available = stats.mechanics.filter(m => m.is_available).length;
   return <>
     {toast}
     <div className="page-head"><h1>Service Center Overview</h1></div>
-
-    <h3>Active Job Cards <span className="muted small">({jobs?.length ?? 0})</span></h3>
-    {jobs?.length === 0 && <div className="card empty-state"><i className="fa-solid fa-mug-hot" /><h3>No Active Jobs</h3></div>}
-    <div className="jobs-grid">
-      {jobs?.map(b => (
-        <div key={b.id} className="card admin-job">
-          <div className="row between"><span className="mono muted small">#INV-{b.id}</span>
-            {b.paid_at ? <span className="badge badge-success">Paid</span> : <span className="badge badge-warning">Unpaid</span>}</div>
-          <h3>{b.vehicle_details}</h3>
-          <p><i className="fa-solid fa-wrench" /> {b.service_name} · {money(b.price)}</p>
-          <p className="muted small"><i className="fa-solid fa-gauge" /> {b.vehicle_mileage} km</p>
-          {b.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[b.vehicles.plate_no, b.vehicles.vin && 'VIN ' + b.vehicles.vin, b.vehicles.fuel, b.vehicles.transmission, b.vehicles.color].filter(Boolean).join(' · ')}</p>}
-          {b.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {b.vehicles.notes}</p>}
-          <p className="muted small"><i className="fa-solid fa-calendar" /> {fmtDate(b.booking_date)}, {b.booking_time}</p>
-          <p className="muted small"><i className="fa-solid fa-user" /> {b.profiles?.name || b.profiles?.email}</p>
-          <p>{b.mechanics?.name ? <span className="badge badge-info"><i className="fa-solid fa-user-gear" /> {b.mechanics.name}</span> : <span className="muted small">Unassigned</span>}</p>
-          <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>
-        </div>
-      ))}
-    </div>
 
     <div className="card mech-team">
       <div>
@@ -124,41 +88,6 @@ export function Dashboard() {
       </div>
     </div>
 
-    <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
-      <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-      <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>
-        <option value="">All active</option>{[...STATUSES, 'Cancelled'].map(s => <option key={s}>{s}</option>)}
-      </select>
-      <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
-      <button type="button" className="btn btn-outline" onClick={() => download('/admin/export.csv?' + qs(), 'torquepoint_bookings.csv')}><i className="fa-solid fa-file-csv" /> Export CSV</button>
-    </form>
-
-    <div className="table-card">
-      <table className="data-table">
-        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Mechanic</th><th>Status</th><th>Payment</th></tr></thead>
-        <tbody>
-          {rows?.length === 0 && <tr><td colSpan={8} className="center muted">No bookings found.</td></tr>}
-          {rows?.map(b => (
-            <tr key={b.id}>
-              <td className="mono">#INV-{b.id}</td>
-              <td>{b.profiles?.name}<div className="muted small">{b.profiles?.email}</div></td>
-              <td>{b.vehicle_details}<div className="muted small">{b.vehicle_mileage} km</div></td>
-              <td>{b.service_name}<div className="mono small">{money(b.price)}</div></td>
-              <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
-              <td>{b.mechanics?.name ? <span className="badge badge-info">{b.mechanics.name}</span> : <span className="muted">Unassigned</span>}</td>
-              <td>{b.status === 'Cancelled' ? <span className="badge badge-danger">Cancelled</span> :
-                <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>}</td>
-              <td className="actions">
-                {b.paid_at ? <span className="badge badge-success">Paid</span>
-                  : b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark Paid</button>}
-                <button className="btn-sm icon-only" title="Download invoice" aria-label="Download invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-
     <div className="card">
       <h3>Customer Feedback & Ratings</h3>
       {stats.ratings.length === 0 ? <p className="muted center">No customer ratings yet.</p> : (
@@ -177,8 +106,126 @@ export function Dashboard() {
   </>;
 }
 
+function TeamEditor({ job, close, save }) {
+  const dialog = useRef(null);
+  const [team, setTeam] = useState(null);
+  const [ids, setIds] = useState(job.mechanic_ids);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    dialog.current.showModal();
+    api('/admin/team').then(setTeam).catch(e => setError(e.message));
+  }, []);
+
+  async function submit() {
+    setBusy(true);
+    try {
+      await api(`/admin/bookings/${job.id}/mechanics`, { method: 'PATCH', body: { ids, previous: job.mechanic_ids } });
+      save();
+    } catch (e) { setError(e.message); setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="team-editor" aria-labelledby="team-title" onCancel={e => busy ? e.preventDefault() : close()}>
+    <h2 id="team-title">Assign mechanics</h2>
+    <p className="muted">#INV-{job.id} · {job.vehicle_details}</p>
+    <p className="small">Selected mechanics are reserved immediately. Uncheck a name to release it.</p>
+    {error && <p role="alert" className="danger">{error}</p>}
+    {team?.length === 0 && <p>Add mechanics in Staff first.</p>}
+    {team?.map(m => {
+      const taken = !m.is_available && !job.mechanic_ids.includes(m.id);
+      return <label key={m.id} className="list-row">
+        <input type="checkbox" checked={ids.includes(m.id)} disabled={busy || taken}
+          onChange={e => setIds(e.target.checked ? [...ids, m.id] : ids.filter(id => id !== m.id))} />
+        {m.name} <span className="muted">#{m.id} {taken && '· Busy'}</span>
+      </label>;
+    })}
+    <div className="row between">
+      <button className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
+      <button className="btn" disabled={busy || !team} onClick={submit}>Save team ({ids.length})</button>
+    </div>
+  </dialog>;
+}
+
+export function JobCards() {
+  const [editing, setEditing] = useState(null);
+  const [rows, setRows] = useState(null);
+  const [filter, setFilter] = useState({ search: '', status: '' });
+  const [toast, setMsg] = useMsg();
+  const qs = () => new URLSearchParams(filter).toString();
+
+  const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
+  useEffect(() => { loadRows(); }, []);
+  async function act(promise) {
+    try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
+    loadRows();
+  }
+  const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
+  const markPaid = id => confirm(`Mark #INV-${id} as paid and email the invoice?`) && act(api(`/admin/bookings/${id}/paid`, { method: 'POST' }));
+
+  return <>
+    {toast}
+    <h1>Job Cards</h1>
+    {editing && <TeamEditor job={editing} close={() => { setEditing(null); loadRows(); }}
+      save={() => { setEditing(null); setMsg('Mechanics updated.'); loadRows(); }} />}
+    <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
+      <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
+      <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>
+        <option value="">All except cancelled</option>{[...STATUSES, 'Cancelled'].map(s => <option key={s}>{s}</option>)}
+      </select>
+      <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
+      <button type="button" className="btn btn-outline" onClick={() => download('/admin/export.csv?' + qs(), 'torquepoint_bookings.csv')}><i className="fa-solid fa-file-csv" /> Export CSV</button>
+    </form>
+
+    <div className="table-card">
+      <table className="data-table">
+        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Mechanics</th><th>Status</th><th>Payment</th></tr></thead>
+        <tbody>
+          {rows?.length === 0 && <tr><td colSpan={8} className="center muted">No bookings found.</td></tr>}
+          {rows?.map(b => (
+            <tr key={b.id} className={b.status === 'Completed' ? 'completed-job' : ''}>
+              <td className="mono">#INV-{b.id}</td>
+              <td>{b.profiles?.name}<div className="muted small">{b.profiles?.email}</div></td>
+              <td>{b.vehicle_details}<div className="muted small">{b.vehicle_mileage} km</div>
+                {b.vehicles && <details className="small"><summary>{b.vehicles.plate_no || 'Details'}</summary>
+                  {[b.vehicles.vin, b.vehicles.fuel, b.vehicles.transmission, b.vehicles.color, b.vehicles.notes].filter(Boolean).join(' · ')}
+                </details>}</td>
+              <td>{b.service_name}<div className="mono small">{money(b.price)}</div></td>
+              <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
+              <td><div className="job-team">
+                {b.team.map((name, i) => <span className="badge badge-info" key={i}>{name}</span>)}
+                {!b.team.length && <span className="muted small">Unassigned</span>}
+                {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
+                  <button className="btn-sm" onClick={() => b.mechanic_ids ? setEditing(b) : setMsg('Apply Supabase migration 005 to enable team assignments.')}>
+                    <i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit' : 'Assign'}
+                  </button>}
+              </div></td>
+              <td>{b.status === 'Completed' ? <span className="badge done"><i className="fa-solid fa-circle-check" /> Completed</span> :
+                b.status === 'Cancelled' ? <span className="badge badge-danger">Cancelled</span> :
+                <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>}</td>
+              <td className="actions">
+                {b.paid_at ? <span className="badge badge-success">Paid</span>
+                  : b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark Paid</button>}
+                <button className="btn-sm icon-only" title="Download invoice" aria-label="Download invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+  </>;
+}
+
 export function AdminServices() {
   const [list, setList] = useState([]);
+  const [search, setSearch] = useState('');
+  const [model, setModel] = useState('');
+  const [sort, setSort] = useState('name');
+  const models = [...new Set(list.map(s => s.model).filter(Boolean))].sort();
+  const visible = list.filter(s => (!model || (s.model || '*') === model) &&
+    [s.service_name, s.description, s.model].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
+    .sort((a, b) => (sort === 'price' ? a.price - b.price : 0) ||
+      a.service_name.localeCompare(b.service_name) || (a.model || '').localeCompare(b.model || ''));
   const [toast, setMsg] = useMsg();
   const load = () => api('/admin/services').then(setList).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, []);
@@ -197,6 +244,7 @@ export function AdminServices() {
   return <>
     {toast}
     <h1>Service Packages & Pricing</h1>
+    <details className="new-service"><summary className="btn">+ Add service</summary>
     <form className="card form-grid" onSubmit={add}>
       <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span><input name="model" placeholder="e.g., Corolla" /></label>
       <label>Service Name<input name="service_name" required placeholder="e.g., AC Service" /></label>
@@ -205,11 +253,24 @@ export function AdminServices() {
       <label className="span2">Description<input name="description" placeholder="Brief description of service" /></label>
       <button className="btn"><i className="fa-solid fa-plus" /> Add</button>
     </form>
-    <p className="muted small">A model with its own packages shows only those; every other vehicle sees the "All vehicles" packages.</p>
+    </details>
+    <div className="toolbar">
+      <input type="search" className="grow" aria-label="Search services" placeholder="Search services, descriptions or models" value={search} onChange={e => setSearch(e.target.value)} />
+      <select aria-label="Vehicle model" value={model} onChange={e => setModel(e.target.value)}>
+        <option value="">All packages</option><option value="*">All vehicles (default)</option>
+        {models.map(m => <option key={m}>{m}</option>)}
+      </select>
+      <select aria-label="Sort services" value={sort} onChange={e => setSort(e.target.value)}>
+        <option value="name">Service A-Z</option><option value="price">Lowest price first</option>
+      </select>
+    </div>
+    <p className="muted small">{visible.length} of {list.length} packages. A model with its own packages shows only those; every other vehicle sees the "All vehicles" packages.</p>
     <div className="table-card">
       <table className="data-table">
         <thead><tr><th>Applies To</th><th>Service</th><th>Description</th><th>Price</th><th>Time</th><th /></tr></thead>
-        <tbody>{list.map(s => (
+        <tbody>
+          {!visible.length && <tr><td colSpan={6} className="center muted">No matching services.</td></tr>}
+          {visible.map(s => (
           <tr key={s.id}>
             <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}</td>
             <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>

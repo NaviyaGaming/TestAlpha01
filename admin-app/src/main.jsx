@@ -4,7 +4,7 @@ import { configured } from './supabase';
 import { AuthProvider, Protected } from './auth';
 import { Login } from './pages/Login';
 import { Mechanic } from './pages/Mechanic';
-import { AdminLayout, Dashboard, AdminServices, AdminMechanics, AdminCalendar, AdminChat } from './pages/Admin';
+import { AdminLayout, Dashboard, JobCards, AdminServices, AdminMechanics, AdminCalendar, AdminChat } from './pages/Admin';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root'));
@@ -21,6 +21,7 @@ if (!configured) {
           <Route path="/jobs" element={<Protected roles={['mechanic']}><Mechanic /></Protected>} />
           <Route path="/" element={<Protected roles={['admin']}><AdminLayout /></Protected>}>
             <Route index element={<Dashboard />} />
+            <Route path="job-cards" element={<JobCards />} />
             <Route path="services" element={<AdminServices />} />
             <Route path="mechanics" element={<AdminMechanics />} />
             <Route path="calendar" element={<AdminCalendar />} />

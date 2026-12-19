@@ -60,5 +60,10 @@ Run the API with `npm --prefix server start`. In `server/.env` set `APP_URL` (cu
 ## Booking statuses
 
 `Booked → Vehicle Received → Awaiting Parts → In Progress → Ready for Pickup → Completed` (or `Cancelled`).
-A mechanic is auto-assigned when a job enters Vehicle Received / Awaiting Parts / In Progress and freed when it leaves them.
-Customers can cancel while `Booked` or `Vehicle Received`. One booking per slot, 4 slots a day, closed Sundays and blocked dates.
+## Staff job cards
+
+Open **Job Cards** to search jobs, change status, export CSV or manage payments. Completed rows have a green check. **Services** lists packages alphabetically with model, search and price controls.
+
+For an existing database with migrations 001-004 already covered, run [005_job_teams.sql](supabase/migrations/005_job_teams.sql) once in the Supabase SQL Editor. New installations already include this in schema.sql. Refresh Job Cards after upgrading.
+
+Use **Assign** or **Edit** to reserve one or more mechanics immediately, including on a booked job. Uncheck names to release them. Each assigned mechanic can see and update the job. Entering Vehicle Received, Awaiting Parts or In Progress with no team automatically assigns a free mechanic. Returning to Booked, marking Ready for Pickup, completing or cancelling releases the team.

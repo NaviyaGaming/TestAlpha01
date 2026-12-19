@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
@@ -64,20 +64,47 @@ export function Services() {
   const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : BLANK);
   const [services, setServices] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const requestId = useRef(0);
+  const [loading, setLoading] = useState(false);
+  const categories = [...new Set(services?.map(s => s.category))].sort();
+  const matches = services?.filter(s => (!category || category === s.category) &&
+    [s.service_name, s.description, s.category].some(text => text?.toLowerCase().includes(query.trim().toLowerCase())));
   const [error, setError] = useState('');
 
   const set = (key, value) => {
     const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
     setV(prev => ({ ...prev, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
-    if (['mileage', 'plate_no', 'fuel'].includes(key)) return;
+    if (['mileage', 'plate_no'].includes(key)) return;
+    if (key === 'fuel') {
+      if (services || loading) find(value);
+      return;
+    }
+    requestId.current++;
+    setLoading(false);
+    setQuery(''); setCategory('');
     setServices(null); setSelected(null);
     if (saved) nav('.', { replace: true, state: null }); // changing the vehicle drops the saved link
   };
-  async function find() {
+  async function find(fuel = v.fuel) {
     if (!v.type || !v.make.trim() || !v.model.trim() || !Number.isInteger(+v.year) || +v.year < 1950 || +v.year > 2100)
       return setError('Enter a vehicle type, make, model and year (1950-2100).');
     setError('');
-    try { setServices(await api('/services?model=' + encodeURIComponent(v.model))); } catch (e) { setError(e.message); }
+    const id = ++requestId.current;
+    setLoading(true);
+    const params = new URLSearchParams({ model: v.model, type: v.type, fuel: fuel || '' });
+    try {
+      const rows = await api('/services?' + params);
+      if (id !== requestId.current) return;
+      setServices(rows);
+      setSelected(prev => rows.find(s => s.id === prev?.id) || null);
+      setCategory(prev => rows.some(s => s.category === prev) ? prev : '');
+    } catch (e) {
+      if (id === requestId.current) { setServices(null); setSelected(null); setError(e.message); }
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
   }
 
   useEffect(() => { if (saved) find(); }, []);
@@ -95,35 +122,53 @@ export function Services() {
         <VehicleFields value={v} change={set} />
         <div className="row between">
           <span className="small muted">Enter the number plate and fuel type before choosing a date.</span>
-          <button className="btn" onClick={find}><i className="fa-solid fa-magnifying-glass" /> Find Services</button>
+          <button className="btn" onClick={() => find()}><i className="fa-solid fa-magnifying-glass" /> Find Services</button>
         </div>
       </div>
       {error && <p className="alert">{error}</p>}
 
-      {services && <div className="service-grid">
-        {services.map(s => (
-          <div key={s.id} className={'card service-card' + (selected?.id === s.id ? ' selected' : '')}>
-            <h3>{s.service_name}</h3>
-            <p className="muted">{s.description}</p>
-            <p className="muted small"><i className="fa-regular fa-clock" /> {s.est_time}</p>
-            <p className="price">{money(s.price)}</p>
-            <button className="btn btn-outline" onClick={() => setSelected(s)}>{selected?.id === s.id ? <><i className="fa-solid fa-circle-check" /> Selected</> : <><i className="fa-regular fa-circle" /> Select Service</>}</button>
-          </div>
-        ))}
-      </div>}
-
-      {selected && (
-        <div className="card summary">
-          <div><span className="muted">Vehicle</span><strong>{vehicle}</strong></div>
-          <div><span className="muted">Service</span><strong>{selected.service_name}</strong></div>
-          <div><span className="muted">Est. Time</span><strong>{selected.est_time}</strong></div>
-          <div><span className="muted">Price</span><strong className="mono">{money(selected.price)}</strong></div>
-          {!ready && <span className="small" role="status">Check the number plate, fuel type and mileage above.</span>}
-          <button disabled={!ready} className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
-            Choose Date & Time <i className="fa-solid fa-arrow-right" />
-          </button>
+      {loading && <p role="status">Finding services...</p>}
+      {services && !loading && <section className="service-results" aria-label="Available services">
+        <div className="service-tools">
+          <h2>Services <span className="muted small">({matches.length})</span></h2>
+          <input type="search" aria-label="Search services" placeholder="Search services or descriptions"
+            value={query} onChange={e => setQuery(e.target.value)} />
+          <select aria-label="Service category" value={category} onChange={e => setCategory(e.target.value)}>
+            <option value="">All categories</option>
+            {categories.map(c => <option key={c}>{c}</option>)}
+          </select>
         </div>
-      )}
+        {!matches.length && <p className="card muted">No services found. Try another search or category.</p>}
+        <ul className="service-list">
+          {matches.map(s => (
+            <li key={s.id} className={'card service-line' + (selected?.id === s.id ? ' selected' : '')}>
+              <div className="service-info">
+                <div>
+                  <span className="muted small">{s.category}{s.model && ' · ' + s.model}</span>
+                  <h3>{s.service_name}</h3>
+                  <p className="muted">{s.description}</p>
+                </div>
+                <span className="muted small"><i className="fa-regular fa-clock" /> {s.est_time}</span>
+                <span className="price">{money(s.price)}</span>
+                <button className="btn btn-outline" aria-pressed={selected?.id === s.id}
+                  onClick={() => setSelected(s)}>{selected?.id === s.id ? 'Selected' : 'Select Service'}</button>
+              </div>
+              {selected?.id === s.id && (
+                <div className="summary">
+                  <div><span className="muted">Vehicle</span><strong>{vehicle}</strong></div>
+                  <div><span className="muted">Service</span><strong>{selected.service_name}</strong></div>
+                  <div><span className="muted">Est. Time</span><strong>{selected.est_time}</strong></div>
+                  <div><span className="muted">Price</span><strong className="mono">{money(selected.price)}</strong></div>
+                  {!ready && <span className="small" role="status">Check the number plate, fuel type and mileage above.</span>}
+                  <button disabled={!ready} className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
+                    Choose Date & Time <i className="fa-solid fa-arrow-right" />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>}
     </Page>
   );
 }

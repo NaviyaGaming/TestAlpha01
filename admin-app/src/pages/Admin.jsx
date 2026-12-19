@@ -240,7 +240,7 @@ export function AdminServices() {
   const [sort, setSort] = useState('name');
   const models = [...new Set(list.map(s => s.model).filter(Boolean))].sort();
   const visible = list.filter(s => (!model || (s.model || '*') === model) &&
-    [s.service_name, s.description, s.model].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
+    [s.service_name, s.description, s.model, s.category].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
     .sort((a, b) => (sort === 'price' ? a.price - b.price : 0) ||
       a.service_name.localeCompare(b.service_name) || (a.model || '').localeCompare(b.model || ''));
   const [toast, setMsg] = useMsg();
@@ -272,7 +272,7 @@ export function AdminServices() {
     </form>
     </details>
     <div className="toolbar">
-      <input type="search" className="grow" aria-label="Search services" placeholder="Search services, descriptions or models" value={search} onChange={e => setSearch(e.target.value)} />
+      <input type="search" className="grow" aria-label="Search services" placeholder="Search services, models or categories" value={search} onChange={e => setSearch(e.target.value)} />
       <select aria-label="Vehicle model" value={model} onChange={e => setModel(e.target.value)}>
         <option value="">All packages</option><option value="*">All vehicles (default)</option>
         {models.map(m => <option key={m}>{m}</option>)}
@@ -281,7 +281,7 @@ export function AdminServices() {
         <option value="name">Service A-Z</option><option value="price">Lowest price first</option>
       </select>
     </div>
-    <p className="muted small">{visible.length} of {list.length} packages. A model with its own packages shows only those; every other vehicle sees the "All vehicles" packages.</p>
+    <p className="muted small">{visible.length} of {list.length} packages. Model prices override matching general services. Customers see packages filtered by vehicle type and fuel.</p>
     <div className="table-card">
       <table className="data-table">
         <thead><tr><th>Applies To</th><th>Service</th><th>Description</th><th>Price</th><th>Time</th><th /></tr></thead>
@@ -289,7 +289,7 @@ export function AdminServices() {
           {!visible.length && <tr><td colSpan={6} className="center muted">No matching services.</td></tr>}
           {visible.map(s => (
           <tr key={s.id}>
-            <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}</td>
+            <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}<div className="muted small">{s.category}</div></td>
             <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
             <td><button className="btn-sm danger icon-only" onClick={() => remove(s)} title="Delete service" aria-label="Delete service"><i className="fa-solid fa-trash" /></button></td>
           </tr>

@@ -67,3 +67,9 @@ Open **Job Cards** to search jobs, change status or manage payments. Use **Expor
 For an existing database with migrations 001-004 already covered, run [005_job_teams.sql](supabase/migrations/005_job_teams.sql) once in the Supabase SQL Editor. New installations already include this in schema.sql. Refresh Job Cards after upgrading.
 
 Use **Assign** or **Edit** to reserve one or more mechanics immediately, including on a booked job. Uncheck names to release them. Each assigned mechanic can see and update the job. Entering Vehicle Received, Awaiting Parts or In Progress with no team automatically assigns a free mechanic. Returning to Booked, marking Ready for Pickup, completing or cancelling releases the team.
+
+## Service catalogue
+
+After the base schema, run `node --env-file=server/.env server/import-services.js` from the repository root to preview the extra packages. Add `--apply` to insert missing general services with sample rupee prices. This skips existing names and restores deleted starter services if run again. Review prices in Staff > Services. No schema changes are needed.
+
+The customer list combines general services with matching model packages. Model prices take precedence. Category and vehicle filters for starter services are keyed by name in `server/catalogue.js`. Custom services appear under Other services.

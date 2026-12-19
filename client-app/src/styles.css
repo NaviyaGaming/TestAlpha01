@@ -231,3 +231,26 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .registration-fields { border-top: 1px solid var(--border); padding-top: 16px; }
 .registration-fields h3 { margin-bottom: 12px; }
 .filter-box label { min-width: 0; }
+
+.service-tools, .service-info { display: flex; align-items: center; gap: 20px; }
+.service-tools { flex-wrap: wrap; margin: 26px 0 16px; }
+.service-tools h2 { margin: 0 auto 0 0; }
+.service-tools input { width: min(100%, 320px); }
+.service-tools select { width: auto; max-width: 100%; }
+.service-list { display: flex; flex-direction: column; gap: 12px; list-style: none; }
+.service-line { margin: 0; padding: 18px 22px; }
+.service-line.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.service-info > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.service-info h3 { margin: 3px 0 5px; }
+.service-info > span { min-width: 100px; }
+.service-info .price { min-width: 145px; text-align: right; font-size: 16px; }
+.service-info .btn { min-width: 145px; }
+.service-line .summary { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+@media (max-width: 800px) {
+  .service-tools, .service-info { gap: 12px; flex-wrap: wrap; }
+  .service-tools input, .service-tools select, .service-info .btn { width: 100%; }
+  .service-info > div { flex-basis: 100%; }
+  .service-info .price { margin-left: auto; min-width: 0; }
+  .service-line .summary { gap: 12px; overflow-wrap: anywhere; }
+  .service-line .summary .btn { white-space: normal; width: 100%; }
+}

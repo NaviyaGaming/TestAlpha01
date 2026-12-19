@@ -1,3 +1,4 @@
+import { servicesFor, describeService } from './catalogue.js';
 import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -126,15 +127,10 @@ app.delete('/api/me/vehicles/:id', auth, async (req, res) => {
 
 // ---------- catalogue & availability ----------
 app.get('/api/services', auth, async (req, res) => {
-  const model = clean(req.query.model, 60);
-  // Typed model names should match packages regardless of capitalization.
-  const packages = () => db.from('service_packages').select('*').order('id');
-  if (model) {
-    const literal = model.replace(/[\\%_]/g, '\\$&');
-    const own = must(await packages().ilike('model', literal));
-    if (own.length) return res.json(own);
-  }
-  res.json(must(await packages().is('model', null)));
+  const rows = must(await db.from('service_packages').select('*').order('id'));
+  res.json(servicesFor(rows, {
+    model: clean(req.query.model, 60), type: clean(req.query.type, 20), fuel: clean(req.query.fuel, 20),
+  }));
 });
 
 // Slots taken + blocked dates for one month (YYYY-MM).
@@ -388,7 +384,7 @@ app.get('/api/admin/dashboard', admin, async (req, res) => {
 });
 
 app.get('/api/admin/services', admin, async (req, res) =>
-  res.json(must(await db.from('service_packages').select('*').order('model', { nullsFirst: true }).order('id'))));
+  res.json(must(await db.from('service_packages').select('*').order('model', { nullsFirst: true }).order('id')).map(describeService)));
 
 app.post('/api/admin/services', admin, async (req, res) => {
   const price = Number(String(req.body.price).replace(/[^0-9.]/g, ''));

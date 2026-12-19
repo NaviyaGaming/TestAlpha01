@@ -182,6 +182,8 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .mech-item { display: flex; align-items: center; gap: 6px; }
 .mech-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 .mech-dot.on { background: var(--success); } .mech-dot.off { background: var(--danger); }
+.popular-services { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.popular-services .btn { align-self: flex-end; margin-top: auto; }
 .charts-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; }
 .chart-container { position: relative; height: 280px; }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 16px; }

@@ -85,12 +85,16 @@ export function Dashboard() {
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
         }} />
       </div>
-      <div className="card"><h3>Most Popular Services</h3>
+      <div className="card popular-services"><h3>Most Popular Services</h3>
         <ChartBox config={{
           type: 'pie',
           data: { labels: Object.keys(stats.popular), datasets: [{ data: Object.values(stats.popular), backgroundColor: PALETTE }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
         }} />
+        <button type="button" className="btn btn-outline" title="Export all bookings except cancelled"
+          onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(e => setMsg(e.message))}>
+          <i className="fa-solid fa-file-csv" /> Export CSV
+        </button>
       </div>
     </div>
 
@@ -187,7 +191,6 @@ export function JobCards() {
         <option value="">All except cancelled</option>{[...STATUSES, 'Cancelled'].map(s => <option key={s}>{s}</option>)}
       </select>
       <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
-      <button type="button" className="btn btn-outline" onClick={() => download('/admin/export.csv?' + qs(), 'torquepoint_bookings.csv')}><i className="fa-solid fa-file-csv" /> Export CSV</button>
     </form>
 
     <div className="table-card">

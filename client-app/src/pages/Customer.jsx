@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
-import { vehicleDatabase, yearRanges } from '../vehicles';
+import { vehicleTypes, makesFor, modelsFor } from '../vehicles';
 import { SLOTS, STATUSES, money, fmtDate, localDate, initials } from '../lib';
 import { Header, ChatWidget, MonthCalendar, usePoll } from '../components';
 
@@ -11,10 +11,57 @@ const Page = ({ children }) => <><Header /><main className="container">{children
 const rated = b => Boolean(Array.isArray(b.ratings) ? b.ratings.length : b.ratings);
 const invoice = id => download(`/bookings/${id}/invoice`, `TorquePoint-Invoice-${id}.pdf`);
 
+const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Plug-in hybrid', 'Electric', 'LPG', 'CNG', 'Hydrogen', 'Flex fuel', 'Biodiesel', 'Other'];
+
+function VehicleFields({ value: v, change }) {
+  const custom = v.type && !vehicleTypes.includes(v.type);
+  return <>
+    <div className="filter-box">
+      <label>Vehicle type
+        <select required value={custom ? 'Other' : v.type} onChange={e => change('type', e.target.value)}>
+          <option value="">Select type</option>
+          {vehicleTypes.map(t => <option key={t} value={t}>{t === 'suv' ? 'SUV' : t[0].toUpperCase() + t.slice(1)}</option>)}
+        </select>
+      </label>
+      {(custom || v.type === 'Other') && <label>Other vehicle type
+        <input maxLength={20} placeholder="Enter type" value={custom ? v.type : ''} onChange={e => change('type', e.target.value || 'Other')} />
+      </label>}
+      <label>Make
+        <input required list="vehicle-makes" maxLength={60} disabled={!v.type} value={v.make} placeholder="Search or enter make" onChange={e => change('make', e.target.value)} />
+        <datalist id="vehicle-makes">{makesFor(v.type).map(m => <option key={m} value={m} />)}</datalist>
+      </label>
+      <label>Model
+        <input required list="vehicle-models" maxLength={60} disabled={!v.make.trim()} value={v.model} placeholder="Search or enter model" onChange={e => change('model', e.target.value)} />
+        <datalist id="vehicle-models">{modelsFor(v.type, v.make).map(m => <option key={m} value={m} />)}</datalist>
+      </label>
+      <label>Year
+        <input required type="number" min="1950" max="2100" placeholder="e.g. 2024" value={v.year} onChange={e => change('year', e.target.value)} />
+      </label>
+      <label>Mileage (km)
+        <input type="number" min="0" placeholder="e.g. 45000" value={v.mileage} onChange={e => change('mileage', e.target.value)} />
+      </label>
+    </div>
+    <section className="registration-fields">
+      <h3>Registration &amp; fuel</h3>
+      <div className="filter-box">
+        <label>Number plate
+          <input required maxLength={20} placeholder="e.g. CAB-1234" value={v.plate_no || ''} onChange={e => change('plate_no', e.target.value.toUpperCase())} />
+        </label>
+        <label>Fuel type
+          <select required value={v.fuel || ''} onChange={e => change('fuel', e.target.value)}>
+            <option value="">Select fuel type</option>
+            {[...new Set([...fuels, v.fuel].filter(Boolean))].map(f => <option key={f}>{f}</option>)}
+          </select>
+        </label>
+      </div>
+    </section>
+  </>;
+}
+
 export function Services() {
   const nav = useNavigate();
   const saved = useLocation().state?.vehicle; // came from "Book Service" on a My Garage card
-  const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : { type: '', make: '', model: '', year: '', mileage: '' });
+  const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : BLANK);
   const [services, setServices] = useState(null);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState('');
@@ -22,23 +69,21 @@ export function Services() {
   const set = (key, value) => {
     const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
     setV(prev => ({ ...prev, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
+    if (['mileage', 'plate_no', 'fuel'].includes(key)) return;
     setServices(null); setSelected(null);
     if (saved) nav('.', { replace: true, state: null }); // changing the vehicle drops the saved link
   };
-  const makes = Object.keys(vehicleDatabase[v.type] || {});
-  const models = vehicleDatabase[v.type]?.[v.make] || [];
-  const [from, to] = yearRanges[v.model] || [1990, new Date().getFullYear()];
-  const years = Array.from({ length: to - from + 1 }, (_, i) => to - i);
-
   async function find() {
-    if (!v.year) return setError('Please select vehicle type, make, model and year.');
+    if (!v.type || !v.make.trim() || !v.model.trim() || !Number.isInteger(+v.year) || +v.year < 1950 || +v.year > 2100)
+      return setError('Enter a vehicle type, make, model and year (1950-2100).');
     setError('');
     try { setServices(await api('/services?model=' + encodeURIComponent(v.model))); } catch (e) { setError(e.message); }
   }
 
   useEffect(() => { if (saved) find(); }, []);
-  const linked = saved && v.model === saved.model && String(v.year) === String(saved.year);
-  const vehicle = `${v.year} ${v.make} ${v.model}` + (linked ? ` (${saved.plate_no})` : '');
+  const linked = saved && v.plate_no.trim() === saved.plate_no && (!saved.fuel || saved.fuel === v.fuel);
+  const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, v.type === 'suv' ? 'SUV' : v.type, v.plate_no.trim(), v.fuel].filter(Boolean).join(' · ');
+  const ready = v.plate_no.trim() && v.fuel && (!v.mileage || (+v.mileage >= 0 && Number.isInteger(+v.mileage)));
   return (
     <Page>
       <section className="hero">
@@ -46,32 +91,12 @@ export function Services() {
         <h1>Book a <span>Service.</span></h1>
         <p className="muted">Select your vehicle to see available services and prices.</p>
       </section>
-      <div className="card filter-box">
-        <label>1. Vehicle Type
-          <select value={v.type} onChange={e => set('type', e.target.value)}>
-            <option value="">-- Select Type --</option>
-            {Object.keys(vehicleDatabase).map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-          </select>
-        </label>
-        <label>2. Make
-          <select value={v.make} disabled={!v.type} onChange={e => set('make', e.target.value)}>
-            <option value="">-- Select Make --</option>{makes.map(m => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        <label>3. Model
-          <select value={v.model} disabled={!v.make} onChange={e => set('model', e.target.value)}>
-            <option value="">-- Select Model --</option>{models.map(m => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        <label>4. Year
-          <select value={v.year} disabled={!v.model} onChange={e => set('year', e.target.value)}>
-            <option value="">-- Select Year --</option>{years.map(y => <option key={y}>{y}</option>)}
-          </select>
-        </label>
-        <label>5. Mileage (km)
-          <input type="number" min="0" placeholder="e.g., 45000" value={v.mileage} onChange={e => setV({ ...v, mileage: e.target.value })} />
-        </label>
-        <button className="btn" onClick={find}><i className="fa-solid fa-magnifying-glass" /> Find Services</button>
+      <div className="card stack">
+        <VehicleFields value={v} change={set} />
+        <div className="row between">
+          <span className="small muted">Enter the number plate and fuel type before choosing a date.</span>
+          <button className="btn" onClick={find}><i className="fa-solid fa-magnifying-glass" /> Find Services</button>
+        </div>
       </div>
       {error && <p className="alert">{error}</p>}
 
@@ -93,7 +118,8 @@ export function Services() {
           <div><span className="muted">Service</span><strong>{selected.service_name}</strong></div>
           <div><span className="muted">Est. Time</span><strong>{selected.est_time}</strong></div>
           <div><span className="muted">Price</span><strong className="mono">{money(selected.price)}</strong></div>
-          <button className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
+          {!ready && <span className="small" role="status">Check the number plate, fuel type and mileage above.</span>}
+          <button disabled={!ready} className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
             Choose Date & Time <i className="fa-solid fa-arrow-right" />
           </button>
         </div>
@@ -130,33 +156,14 @@ export function Garage() {
 
   let body;
   if (form) {
-    const makes = Object.keys(vehicleDatabase[form.type] || {});
-    // keep a make/model that is no longer in the list (e.g. saved earlier) selectable
-    const models = [...new Set([...(vehicleDatabase[form.type]?.[form.make] || []), form.model].filter(Boolean))];
-    const [from, to] = yearRanges[form.model] || [1990, new Date().getFullYear()];
-    const years = Array.from({ length: to - from + 1 }, (_, i) => String(to - i));
-    if (form.year && !years.includes(String(form.year))) years.unshift(String(form.year));
     const input = (key, label, props = {}) => <label>{label}<input value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })} {...props} /></label>;
-    const pick = (key, label, options, disabled) => (
-      <label>{label}<select value={form[key] ?? ''} disabled={disabled} required onChange={e => set(key, e.target.value)}>
-        <option value="">-- Select --</option>{options.map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
-      </select></label>
-    );
     body = (
       <form className="card stack" onSubmit={save}>
         <h3>{form.id ? 'Edit Vehicle' : 'Add a Vehicle'}</h3>
+        <VehicleFields value={form} change={set} />
         <div className="filter-box">
-          {pick('type', 'Vehicle Type', Object.keys(vehicleDatabase))}
-          {pick('make', 'Make', [...new Set([...makes, form.make].filter(Boolean))], !form.type)}
-          {pick('model', 'Model', models, !form.make)}
-          {pick('year', 'Year', years, !form.model)}
-          {input('plate_no', 'Registration No.', { required: true, maxLength: 20, placeholder: 'e.g., CAB-1234' })}
-          {input('mileage', 'Current Mileage (km)', { type: 'number', min: 0, placeholder: 'e.g., 45000' })}
           {input('vin', 'Chassis / VIN', { maxLength: 30, placeholder: 'Optional' })}
           {input('color', 'Colour', { maxLength: 30, placeholder: 'Optional' })}
-          <label>Fuel<select value={form.fuel ?? ''} onChange={e => setForm({ ...form, fuel: e.target.value })}>
-            <option value="">-- Select --</option>{['Petrol', 'Diesel', 'Hybrid', 'Electric'].map(o => <option key={o}>{o}</option>)}
-          </select></label>
           <label>Transmission<select value={form.transmission ?? ''} onChange={e => setForm({ ...form, transmission: e.target.value })}>
             <option value="">-- Select --</option>{['Automatic', 'Manual'].map(o => <option key={o}>{o}</option>)}
           </select></label>

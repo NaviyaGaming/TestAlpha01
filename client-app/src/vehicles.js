@@ -1,5 +1,7 @@
-// Vehicle makes/models/year ranges (moved from the old services.js).
-export const vehicleDatabase = {
+// Base catalogue from Savage3D/car-makes-models-data (see public/car-models-LICENSE.txt).
+import cars from './car-models.json' with { type: 'json' };
+
+const local = {
     car: {
         "Toyota": ["Corolla","Prius","Aqua","Vitz","Camry","Axio","Premio","Allion","Yaris"],
         "Nissan": ["Sunny","Wingroad","Leaf","Sylphy","March","Bluebird"],
@@ -66,83 +68,91 @@ export const vehicleDatabase = {
     }
 };
 
-export const yearRanges = {
-    "Corolla": [1990,2026], "Prius": [1997,2026], "Aqua": [2011,2026],
-    "Vitz": [1999,2019], "Camry": [1990,2026], "Axio": [2006,2026],
-    "Premio": [2001,2021], "Allion": [2001,2021], "Yaris": [1999,2026],
-    "Sunny": [1990,2026], "Wingroad": [1996,2018], "Leaf": [2010,2026],
-    "Sylphy": [2000,2026], "March": [1992,2022], "Bluebird": [1990,2012],
-    "Civic": [1990,2026], "Fit": [2001,2026], "Accord": [1990,2026],
-    "Grace": [2014,2020], "Insight": [1999,2022], "City": [1996,2026],
-    "Alto": [1990,2026], "Swift": [2004,2026], "Wagon R": [1993,2026],
-    "Baleno": [1995,2026], "K12": [2000,2020], "3": [2003,2026],
-    "6": [2002,2026], "Demio": [1996,2019], "Axela": [2003,2019],
-    "CX-3": [2015,2026], "3 Series": [1990,2026], "5 Series": [1990,2026],
-    "7 Series": [1990,2026], "M3": [1992,2026], "M5": [1990,2026],
-    "A-Class": [1997,2026], "C-Class": [1993,2026], "E-Class": [1990,2026],
-    "S-Class": [1990,2026], "CLA": [2013,2026], "A3": [1996,2026],
-    "A4": [1994,2026], "A6": [1994,2026], "A8": [1994,2026],
-    "RS3": [2011,2026], "Polo": [1990,2026], "Golf": [1990,2026],
-    "Passat": [1990,2026], "Jetta": [1990,2026], "Beetle": [1998,2019],
-    "Lancer": [1990,2017], "Mirage": [1991,2026], "Lancer EX": [2007,2017],
-    "Galant": [1990,2012], "XE": [2015,2026], "XF": [2007,2026],
-    "XJ": [1997,2019], "F-Type": [2013,2026],
-
-    "Hiace": [1990,2026], "KDH": [2004,2020],
-    "Hiace Grand Cabin": [2005,2026], "Estima": [1990,2019],
-    "Voxy": [2001,2026], "Noah": [2001,2026], "Caravan": [1990,2026],
-    "Vanette": [1990,2026], "Elgrand": [1997,2026], "Serena": [1991,2026],
-    "Every": [1990,2026], "APV": [2004,2020], "Grandis": [2003,2011],
-    "Delica": [1990,2026], "Outlander": [2005,2026], "Sprinter": [1995,2026],
-    "Vito": [1996,2026], "V-Class": [1996,2026],
-    "Transporter": [1990,2026], "Caddy": [1995,2026],
-    "Multivan": [2003,2026],
-
-    "Fortuner": [2005,2026], "RAV4": [1994,2026],
-    "Land Cruiser": [1990,2026], "Prado": [1990,2026],
-    "Rush": [2006,2026], "Harrier": [1997,2026], "CR-V": [1997,2026],
-    "Vezel": [2013,2026], "HR-V": [1999,2026], "BR-V": [2015,2026],
-    "Pilot": [2003,2026], "X-Trail": [2000,2026], "Juke": [2010,2019],
-    "Patrol": [1990,2026], "Terrano": [1993,2006],
-    "Pajero": [1990,2021], "Montero": [1990,2021], "ASX": [2010,2026],
-    "Sportage": [1995,2026], "Sorento": [2002,2026], "Seltos": [2019,2026],
-    "Tucson": [2004,2026], "Santa Fe": [2000,2026], "Creta": [2014,2026],
-    "Palisade": [2018,2026], "Defender": [1990,2026],
-    "Range Rover": [1990,2026], "Discovery": [1990,2026],
-    "Evoque": [2011,2026], "Velar": [2017,2026], "X1": [2009,2026],
-    "X3": [2003,2026], "X5": [1999,2026], "X6": [2008,2026],
-    "X7": [2018,2026], "Q3": [2011,2026], "Q5": [2008,2026],
-    "Q7": [2005,2026], "Q8": [2018,2026], "F-Pace": [2016,2026],
-    "E-Pace": [2017,2026], "I-Pace": [2018,2026],
-    "Wrangler": [1990,2026], "Cherokee": [1990,2026],
-    "Grand Cherokee": [1993,2026],
-
-    "Dio": [1990,2026], "Hornet": [1998,2026], "CBR 250": [2011,2026],
-    "Unicorn": [2004,2026], "Activa": [2000,2026], "CB350": [2020,2026],
-    "FZ": [2008,2026], "R15": [2008,2026], "MT-15": [2019,2026],
-    "Fazer": [2001,2020], "YZF-R1": [1998,2026], "Pulsar": [2001,2026],
-    "Dominar": [2016,2026], "Discover": [2004,2020], "Avenger": [2001,2026],
-    "Classic 350": [2009,2026], "Himalayan": [2016,2026],
-    "Meteor 350": [2020,2026], "Interceptor 650": [2018,2026],
-    "Gixxer": [2014,2026], "Access": [2007,2026],
-    "V-Strom": [2004,2026], "GSX-R": [1990,2026],
-    "Apache": [2005,2026], "Ntorq": [2018,2026], "Jupiter": [2013,2026],
-    "Duke 200": [2012,2026], "Duke 390": [2013,2026],
-    "Adventure 390": [2019,2026], "Ninja 400": [2018,2026],
-    "Z900": [2017,2026], "Versys 650": [2007,2026],
-
-    "N-Series": [1990,2026], "FRR": [1990,2026], "FTR": [1990,2026],
-    "Elf": [1990,2026], "LPT": [1990,2026], "Ace": [2005,2026],
-    "LPK": [1990,2026], "Xenon": [2007,2020], "Canter": [1990,2026],
-    "Fighter": [1990,2026], "FK": [1990,2026], "Quon": [2004,2026],
-    "Kuzer": [2016,2026], "MK": [1990,2026], "Comet": [2000,2026],
-    "Husky": [2000,2026], "Captain": [2010,2026], "Atego": [1998,2026],
-    "Actros": [1996,2026], "Arocs": [2013,2026],
-
-    "Coaster": [1990,2026], "Hiace Commuter": [1990,2026],
-    "Rosa": [1990,2026], "Aero": [1990,2026], "Fuso": [1990,2026],
-    "County": [1998,2026], "Universe": [2006,2026], "Solati": [2015,2026],
-    "Viking": [1990,2026], "Leopard": [1990,2026], "Sunbeam": [1990,2026],
-    "NQR Bus": [1990,2026], "FRR Bus": [1990,2026]
+const additions = {
+  car: {
+    Toyota: ['Raize', 'Wigo', 'Passo', 'Belta', 'Corolla Cross', 'Crown', 'GR86', 'bZ4X'],
+    Honda: ['N-Box', 'N-WGN', 'Freed', 'Shuttle', 'Jade', 'WR-V'],
+    Suzuki: ['Spacia', 'Celerio', 'Dzire', 'Hustler', 'Fronx', 'S-Presso'],
+    'Maruti Suzuki': ['Alto 800', 'Alto K10', 'Swift', 'Baleno', 'Wagon R', 'Dzire', 'Brezza', 'Ertiga'],
+    Perodua: ['Axia', 'Myvi', 'Viva', 'Bezza', 'Kancil', 'Ativa'],
+    Micro: ['Panda', 'Panda Cross', 'Trend', 'MX7'],
+    Hyundai: ['Ioniq 5', 'Ioniq 6', 'Exter', 'Aura'], Kia: ['EV3', 'EV6', 'EV9', 'K3', 'K5'],
+    BYD: ['Dolphin', 'Seal', 'Atto 3', 'Atto 1', 'Seagull', 'Qin Plus', 'Han', 'Tang', 'Seal 5', 'Seal 6', 'Seal 7'],
+    Tesla: ['Model 3', 'Model Y', 'Model S', 'Model X', 'Cybertruck'],
+    MG: ['MG4', 'MG5', 'ZS EV', 'Cyberster'], Tata: ['Tiago', 'Tigor', 'Altroz', 'Punch', 'Nexon', 'Nano'],
+    Geely: ['Emgrand', 'Coolray', 'EX5'], Chery: ['Arrizo 5', 'Arrizo 8', 'Tiggo 7'],
+    GAC: ['Aion Y', 'Aion S', 'Aion V'], Wuling: ['Air EV', 'Mini EV', 'Bingo'],
+    NIO: ['ET5', 'ET7', 'ES6'], XPeng: ['P7', 'G6', 'G9'], Zeekr: ['001', '007', 'X'],
+    Xiaomi: ['SU7', 'YU7'], Lucid: ['Air', 'Gravity'], VinFast: ['VF 3', 'VF 5', 'VF 8'],
+    Genesis: ['G70', 'G80', 'G90'], Renault: ['Kwid', 'Triber'], Datsun: ['GO', 'red i-GO'],
+  },
+  suv: {
+    Toyota: ['Raize', 'Corolla Cross', 'C-HR', 'Yaris Cross', 'Hilux Surf', 'Land Cruiser 250'],
+    Suzuki: ['Jimny', 'Vitara', 'Grand Vitara', 'Brezza', 'Fronx'], Nissan: ['Magnite', 'Kicks', 'Qashqai'],
+    Mahindra: ['Scorpio', 'Bolero', 'Thar', 'XUV700', 'XUV300', 'XUV 3XO'],
+    Tata: ['Nexon', 'Safari', 'Harrier', 'Punch'], Ford: ['Everest', 'EcoSport', 'Bronco', 'Explorer'],
+    BYD: ['Atto 3', 'Seal U', 'Sealion 7', 'Tang'], Haval: ['H6', 'Jolion'], Rivian: ['R1S'],
+    Chery: ['Tiggo 4', 'Tiggo 7', 'Tiggo 8'], 'Li Auto': ['L6', 'L7', 'L8', 'L9'],
+    Lexus: ['RX', 'NX', 'LX', 'GX'], Subaru: ['Forester', 'Outback', 'Crosstrek'],
+  },
+  van: { Toyota: ['TownAce', 'LiteAce', 'Alphard', 'Vellfire'], Honda: ['Stepwgn', 'Freed'], Ford: ['Transit', 'Transit Custom'], Tata: ['Winger', 'Magic'], Hyundai: ['Staria', 'H-1'] },
+  pickup: { Toyota: ['Hilux', 'Tacoma', 'Tundra'], Ford: ['Ranger', 'F-150', 'Maverick'], Nissan: ['Navara', 'D21', 'Frontier'], Mitsubishi: ['L200', 'Triton'], Isuzu: ['D-Max'], Mazda: ['BT-50'], Rivian: ['R1T'], BYD: ['Shark 6'], RAM: ['1500', '2500'], Chevrolet: ['Colorado', 'Silverado'] },
+  motorcycle: {
+    Bajaj: ['CT 100', 'Platina', 'Pulsar NS200', 'Pulsar 150'], Honda: ['Super Cub', 'CB125', 'CBR150R', 'CBR600RR', 'Africa Twin'],
+    Yamaha: ['MT-07', 'MT-09', 'YZF-R6', 'FZ-S'], Hero: ['Splendor', 'Hunk', 'Glamour', 'XPulse 200'],
+    TVS: ['Apache RTR 160', 'Raider', 'Star City'], Ducati: ['Monster', 'Panigale V4', 'Multistrada'],
+    'Harley-Davidson': ['Sportster', 'Fat Boy', 'Street Glide'], Triumph: ['Bonneville', 'Tiger', 'Speed 400'],
+    BMW: ['G 310 R', 'R 1250 GS', 'S 1000 RR'], Aprilia: ['RS 457', 'RS 660', 'RSV4'],
+  },
+  scooter: { Honda: ['Dio', 'Activa', 'PCX', 'Click', 'Grazia'], Yamaha: ['Ray ZR', 'NMAX', 'Fascino', 'Aerox'], Suzuki: ['Access 125', 'Burgman Street'], TVS: ['Ntorq', 'Jupiter', 'iQube'], Vespa: ['Primavera', 'Sprint', 'GTS'], Ather: ['450X', 'Rizta'], Ola: ['S1', 'S1 Pro'] },
+  'three-wheeler': { Bajaj: ['RE', 'RE 4S', 'Maxima', 'Compact'], TVS: ['King', 'King Deluxe'], Piaggio: ['Ape', 'Ape City'], Mahindra: ['Treo', 'Alfa'], Atul: ['Gem', 'Shakti'] },
+  truck: { Hino: ['300', '500', '700'], Toyota: ['Dyna', 'ToyoAce'], Nissan: ['Atlas', 'Cabstar'], Suzuki: ['Carry'], Volvo: ['FH', 'FM', 'FL'], Scania: ['R-Series', 'P-Series'], MAN: ['TGX', 'TGS'], Foton: ['Aumark', 'Auman'] },
+  bus: { Tata: ['Starbus', 'LP 1512'], Volvo: ['B7R', 'B11R'], Yutong: ['ZK6122', 'E12'], 'Lanka Ashok Leyland': ['Viking', 'Lynx'], 'Mercedes-Benz': ['Citaro', 'Tourismo'] },
+  tractor: { 'Massey Ferguson': ['135', '240', '290'], 'John Deere': ['5050D', '5075E'], Mahindra: ['575 DI', '475 DI'], Kubota: ['L4508', 'MU5501'], 'New Holland': ['3630', '5510'] },
+  'ATV / UTV': { Polaris: ['Sportsman', 'Ranger', 'RZR'], 'Can-Am': ['Outlander', 'Maverick'], Yamaha: ['Grizzly', 'Kodiak'] },
+  minivan: { Toyota: ['Sienna', 'Noah', 'Voxy'], Honda: ['Odyssey', 'Freed'], Kia: ['Carnival'] },
+  motorhome: { Winnebago: ['View', 'Travato'], Fiat: ['Ducato'], Ford: ['Transit'] },
+  'heavy equipment': { JCB: ['3CX', '4CX'], Caterpillar: ['320', 'D6'], Komatsu: ['PC200', 'PC210'] },
 };
 
+export const vehicleTypes = [...Object.keys(additions), 'Other'];
+const sort = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+const passenger = ['car', 'suv', 'van', 'pickup', 'minivan'];
+const catalogue = new Map();
+for (const type of vehicleTypes) {
+  if (passenger.includes(type) && catalogue.has('car')) {
+    catalogue.set(type, catalogue.get('car'));
+    continue;
+  }
+  const byMake = new Map();
+  const sources = passenger.includes(type) ? [cars, ...passenger.flatMap(t => [local[t], additions[t]])]
+    : [local[type], additions[type]];
+  for (const source of sources) {
+    for (const [make, models] of Object.entries(source || {})) {
+      const key = make.toLowerCase();
+      const entry = byMake.get(key) || { make, models: new Map() };
+      for (const model of models) entry.models.set(model.toLowerCase(), model);
+      byMake.set(key, entry);
+    }
+  }
+  catalogue.set(type, byMake);
+}
+
+// Put known matches for the body style first, then offer the broader catalogue
+// because the imported data does not distinguish body styles.
+function preferredFirst(items, preferred) {
+  const keys = new Set(preferred.map(value => value.toLowerCase()));
+  return items.sort((a, b) => Number(keys.has(b.toLowerCase())) - Number(keys.has(a.toLowerCase())) || sort(a, b));
+}
+
+export function makesFor(type) {
+  const names = [...(catalogue.get(type)?.values() || [])].map(entry => entry.make);
+  return preferredFirst(names, Object.keys({ ...local[type], ...additions[type] }));
+}
+
+export function modelsFor(type, make) {
+  const entry = catalogue.get(type)?.get(make.trim().toLowerCase());
+  if (!entry) return [];
+  const preferred = [local[type], additions[type]].flatMap(source => source?.[entry.make] || []);
+  return preferredFirst([...entry.models.values()], preferred);
+}

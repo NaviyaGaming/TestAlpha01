@@ -127,11 +127,14 @@ app.delete('/api/me/vehicles/:id', auth, async (req, res) => {
 // ---------- catalogue & availability ----------
 app.get('/api/services', auth, async (req, res) => {
   const model = clean(req.query.model, 60);
-  // One query for the model's own packages plus the defaults; use the defaults only if the model has none.
-  const q = db.from('service_packages').select('*').order('id');
-  const rows = must(await (model ? q.or(`model.is.null,model.eq."${model.replace(/["\\]/g, '')}"`) : q.is('model', null)));
-  const own = rows.filter(r => r.model);
-  res.json(own.length ? own : rows.filter(r => !r.model));
+  // Typed model names should match packages regardless of capitalization.
+  const packages = () => db.from('service_packages').select('*').order('id');
+  if (model) {
+    const literal = model.replace(/[\\%_]/g, '\\$&');
+    const own = must(await packages().ilike('model', literal));
+    if (own.length) return res.json(own);
+  }
+  res.json(must(await packages().is('model', null)));
 });
 
 // Slots taken + blocked dates for one month (YYYY-MM).
@@ -153,7 +156,7 @@ app.get('/api/me/bookings', auth, async (req, res) => {
 
 app.post('/api/bookings', auth, async (req, res) => {
   const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
-  const vehicleDetails = clean(vehicle, 100) || fail(400, 'Vehicle details are required.');
+  const vehicleDetails = clean(vehicle, 200) || fail(400, 'Vehicle details are required.');
   if (!SLOTS.includes(time)) fail(400, 'Please pick a valid time slot.');
   const dErr = dateError(String(date));
   if (dErr) fail(400, dErr);

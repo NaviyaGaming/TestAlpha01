@@ -41,17 +41,18 @@ export function invoicePdf(b, customer) {
       .text(b.vehicle_details, cols[1] + 6, y + 36, { width: 150 })
       .text(b.est_time || '-', cols[2] + 6, y + 36, { width: 60 })
       .text(money(b.price), cols[3], y + 36, { width: 94, align: 'right' });
-    doc.moveTo(50, y + 70).lineTo(545, y + 70).strokeColor('#E2E8F0').lineWidth(1).stroke();
+    const bottom = y + 36 + Math.max(34, doc.heightOfString(b.vehicle_details, { width: 150 }) + 10);
+    doc.moveTo(50, bottom).lineTo(545, bottom).strokeColor('#E2E8F0').lineWidth(1).stroke();
 
     // Totals
     const row = (label, value, ty, bold) => {
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 14 : 11).fillColor(DARK).text(label, 330, ty);
       doc.fillColor(bold ? BLUE : DARK).text(value, 400, ty, { width: 145, align: 'right' });
     };
-    row('Subtotal', money(b.price), y + 90);
-    row('Tax (0%)', money(0), y + 110);
-    doc.moveTo(330, y + 132).lineTo(545, y + 132).strokeColor(DARK).lineWidth(1.5).stroke();
-    row(b.paid_at ? 'Total Paid' : 'Total Due', money(b.price), y + 142, true);
+    row('Subtotal', money(b.price), bottom + 20);
+    row('Tax (0%)', money(0), bottom + 40);
+    doc.moveTo(330, bottom + 62).lineTo(545, bottom + 62).strokeColor(DARK).lineWidth(1.5).stroke();
+    row(b.paid_at ? 'Total Paid' : 'Total Due', money(b.price), bottom + 72, true);
 
     doc.fillColor(MUTED).font('Helvetica').fontSize(9)
       .text('TorquePoint Service Center - 124 Galle Road, Colombo - +94 11 234 5678', 50, 770, { align: 'center', width: 495 });

@@ -227,3 +227,7 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 
 /* Square icon-only buttons; the label lives in title/aria-label. */
 .btn-sm.icon-only { width: 30px; height: 30px; padding: 0; justify-content: center; font-size: 13px; }
+
+.registration-fields { border-top: 1px solid var(--border); padding-top: 16px; }
+.registration-fields h3 { margin-bottom: 12px; }
+.filter-box label { min-width: 0; }

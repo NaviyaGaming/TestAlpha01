@@ -44,25 +44,31 @@ function useMsg() {
   return [el, setMsg];
 }
 
+function TeamStatus({ mechanics }) {
+  const available = mechanics.filter(m => m.is_available).length;
+  return (
+    <div className="card mech-team">
+      <div>
+        <div className="stat-label">MECHANIC TEAM STATUS</div>
+        <div className="mech-list">
+          {mechanics.map(m => <span key={m.id} className="mech-item"><span className={'mech-dot ' + (m.is_available ? 'on' : 'off')} />{m.name} <span className="muted small">({m.is_available ? 'Available' : 'Busy'})</span></span>)}
+        </div>
+      </div>
+      <div className="center"><div className="stat-value">{available} / {mechanics.length}</div><div className="stat-label">Available Now</div></div>
+    </div>
+  );
+}
+
 export function Dashboard() {
   const [stats, setStats] = useState(null);
   const [toast, setMsg] = useMsg();
   useEffect(() => { api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message)); }, []);
   if (!stats) return toast || <p className="muted">Loading...</p>;
-  const available = stats.mechanics.filter(m => m.is_available).length;
   return <>
     {toast}
     <div className="page-head"><h1>Service Center Overview</h1></div>
 
-    <div className="card mech-team">
-      <div>
-        <div className="stat-label">MECHANIC TEAM STATUS</div>
-        <div className="mech-list">
-          {stats.mechanics.map(m => <span key={m.id} className="mech-item"><span className={'mech-dot ' + (m.is_available ? 'on' : 'off')} />{m.name} <span className="muted small">({m.is_available ? 'Available' : 'Busy'})</span></span>)}
-        </div>
-      </div>
-      <div className="center"><div className="stat-value">{available} / {stats.mechanics.length}</div><div className="stat-label">Available Now</div></div>
-    </div>
+    <TeamStatus mechanics={stats.mechanics} />
 
     <div className="stats-grid">
       <div className="card stat-card"><i className="fa-solid fa-car-side" /><div className="stat-label">TOTAL BOOKINGS</div><div className="stat-value">{stats.totalBookings}</div></div>
@@ -154,10 +160,17 @@ export function JobCards() {
   const qs = () => new URLSearchParams(filter).toString();
 
   const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
+  const [mechanics, setMechanics] = useState(null);
+  const loadTeam = () => api('/admin/team').then(setMechanics).catch(e => setMsg(e.message));
+  usePoll(loadTeam, 30000);
   useEffect(() => { loadRows(); }, []);
+  function refreshJobs() {
+    loadRows();
+    loadTeam();
+  }
   async function act(promise) {
     try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
-    loadRows();
+    refreshJobs();
   }
   const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
   const markPaid = id => confirm(`Mark #INV-${id} as paid and email the invoice?`) && act(api(`/admin/bookings/${id}/paid`, { method: 'POST' }));
@@ -165,8 +178,9 @@ export function JobCards() {
   return <>
     {toast}
     <h1>Job Cards</h1>
+    {mechanics && <TeamStatus mechanics={mechanics} />}
     {editing && <TeamEditor job={editing} close={() => { setEditing(null); loadRows(); }}
-      save={() => { setEditing(null); setMsg('Mechanics updated.'); loadRows(); }} />}
+      save={() => { setEditing(null); setMsg('Mechanics updated.'); refreshJobs(); }} />}
     <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
       <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
       <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>

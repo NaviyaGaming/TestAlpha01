@@ -38,6 +38,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
    ```sql
    update public.profiles set role = 'admin' where email = 'you@example.com';
    ```
+   Still can't get in? Run `supabase/migrations/003_fix_admin_login.sql` (creates missing profiles + promotes your email).
    Mechanics register on the customer site; an admin links them on *Admin -> Mechanics*; they then log in to the admin app.
 
 ## Google login (customer site)

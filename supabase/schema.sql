@@ -48,9 +48,28 @@ create table public.service_packages (
   est_time text not null
 );
 
+create table public.vehicles (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles on delete cascade,
+  type text not null,
+  make text not null,
+  model text not null,
+  year integer not null check (year between 1950 and 2100),
+  plate_no text not null,
+  vin text,
+  color text,
+  fuel text,
+  transmission text,
+  mileage integer not null default 0 check (mileage >= 0),
+  notes text,                          -- other/outside services, known issues, parts fitted
+  created_at timestamptz not null default now()
+);
+create index vehicles_user_idx on public.vehicles (user_id);
+
 create table public.bookings (
   id bigint generated always as identity primary key,
   user_id uuid not null references public.profiles on delete cascade,
+  vehicle_id bigint references public.vehicles on delete set null,
   vehicle_details text not null,
   service_name text not null,          -- copied from the package so old invoices never change
   est_time text,
@@ -122,6 +141,7 @@ from public.chat_sessions s;
 alter table public.mechanics enable row level security;
 alter table public.profiles enable row level security;
 alter table public.service_packages enable row level security;
+alter table public.vehicles enable row level security;
 alter table public.bookings enable row level security;
 alter table public.ratings enable row level security;
 alter table public.blocked_dates enable row level security;

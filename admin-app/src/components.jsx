@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import Chart from 'chart.js/auto';
 
 export function Brand({ to = '/', suffix }) {
   return (
@@ -48,18 +47,27 @@ export function MonthCalendar({ month, setMonth, dayProps }) {
 export function ChartBox({ config }) {
   const ref = useRef();
   useEffect(() => {
-    const chart = new Chart(ref.current, config);
-    return () => chart.destroy();
+    // chart.js (~200 kB) loads on demand, so login, mechanic and other pages don't download it.
+    let chart, alive = true;
+    import('chart.js/auto').then(({ default: Chart }) => { if (alive) chart = new Chart(ref.current, config); });
+    return () => { alive = false; chart?.destroy(); };
   }, [JSON.stringify(config.data)]);
   return <div className="chart-container"><canvas ref={ref} /></div>;
 }
 
+// Runs fn now and every ms. Skips while the tab is hidden, never overlaps a slow request,
+// and refreshes immediately when the tab becomes visible again.
 export function usePoll(fn, ms, deps = []) {
   useEffect(() => {
-    let alive = true;
-    const tick = () => alive && fn();
+    let alive = true, busy = false;
+    const tick = async () => {
+      if (!alive || busy || document.hidden) return;
+      busy = true;
+      try { await fn(); } catch { /* the caller shows its own errors */ } finally { busy = false; }
+    };
     tick();
     const t = setInterval(tick, ms);
-    return () => { alive = false; clearInterval(t); };
+    document.addEventListener('visibilitychange', tick);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', tick); };
   }, deps);
 }

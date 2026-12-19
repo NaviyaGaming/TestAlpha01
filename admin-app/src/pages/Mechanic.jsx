@@ -24,7 +24,7 @@ export function Mechanic() {
       <Brand to="/jobs" suffix="Mechanic" />
       <nav className="nav">
         <span className="badge badge-info"><i className="fa-solid fa-wrench" /> {profile.name || profile.email}</span>
-        <button className="link danger" onClick={logout}>Logout</button>
+        <button className="btn-sm danger icon-only" onClick={logout} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
       </nav>
     </header>
     <main className="container narrow">
@@ -39,6 +39,8 @@ export function Mechanic() {
           <div>
             <h3>{job.vehicle_details} <span className="mono muted small">#INV-{job.id}</span></h3>
             <p><strong>Service:</strong> {job.service_name} · <strong>Mileage:</strong> {job.vehicle_mileage} km</p>
+            {job.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[job.vehicles.plate_no, job.vehicles.vin && 'VIN ' + job.vehicles.vin, job.vehicles.fuel, job.vehicles.transmission, job.vehicles.color].filter(Boolean).join(' · ')}</p>}
+            {job.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {job.vehicles.notes}</p>}
             <p><strong>Appointment:</strong> {fmtDate(job.booking_date)}, {job.booking_time}</p>
             <p><strong>Current Status:</strong> {job.status}</p>
           </div>

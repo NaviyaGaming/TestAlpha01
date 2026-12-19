@@ -13,7 +13,8 @@ const invoice = id => download(`/bookings/${id}/invoice`, `TorquePoint-Invoice-$
 
 export function Services() {
   const nav = useNavigate();
-  const [v, setV] = useState({ type: '', make: '', model: '', year: '', mileage: '' });
+  const saved = useLocation().state?.vehicle; // came from "Book Service" on a My Garage card
+  const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : { type: '', make: '', model: '', year: '', mileage: '' });
   const [services, setServices] = useState(null);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState('');
@@ -22,6 +23,7 @@ export function Services() {
     const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
     setV(prev => ({ ...prev, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
     setServices(null); setSelected(null);
+    if (saved) nav('.', { replace: true, state: null }); // changing the vehicle drops the saved link
   };
   const makes = Object.keys(vehicleDatabase[v.type] || {});
   const models = vehicleDatabase[v.type]?.[v.make] || [];
@@ -34,7 +36,9 @@ export function Services() {
     try { setServices(await api('/services?model=' + encodeURIComponent(v.model))); } catch (e) { setError(e.message); }
   }
 
-  const vehicle = `${v.year} ${v.make} ${v.model}`;
+  useEffect(() => { if (saved) find(); }, []);
+  const linked = saved && v.model === saved.model && String(v.year) === String(saved.year);
+  const vehicle = `${v.year} ${v.make} ${v.model}` + (linked ? ` (${saved.plate_no})` : '');
   return (
     <Page>
       <section className="hero">
@@ -78,7 +82,7 @@ export function Services() {
             <p className="muted">{s.description}</p>
             <p className="muted small"><i className="fa-regular fa-clock" /> {s.est_time}</p>
             <p className="price">{money(s.price)}</p>
-            <button className="btn btn-outline" onClick={() => setSelected(s)}>{selected?.id === s.id ? 'Selected ✓' : 'Select Service'}</button>
+            <button className="btn btn-outline" onClick={() => setSelected(s)}>{selected?.id === s.id ? <><i className="fa-solid fa-circle-check" /> Selected</> : <><i className="fa-regular fa-circle" /> Select Service</>}</button>
           </div>
         ))}
       </div>}
@@ -89,11 +93,121 @@ export function Services() {
           <div><span className="muted">Service</span><strong>{selected.service_name}</strong></div>
           <div><span className="muted">Est. Time</span><strong>{selected.est_time}</strong></div>
           <div><span className="muted">Price</span><strong className="mono">{money(selected.price)}</strong></div>
-          <button className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, mileage: v.mileage, service: selected } })}>
+          <button className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
             Choose Date & Time <i className="fa-solid fa-arrow-right" />
           </button>
         </div>
       )}
+    </Page>
+  );
+}
+
+const BLANK = { type: '', make: '', model: '', year: '', plate_no: '', vin: '', color: '', fuel: '', transmission: '', mileage: '', notes: '' };
+
+export function Garage() {
+  const nav = useNavigate();
+  const [vehicles, setVehicles] = useState(null);
+  const [form, setForm] = useState(null); // null = closed; has id when editing
+  const [msg, setMsg] = useState('');
+  const load = () => api('/me/vehicles').then(setVehicles).catch(e => setMsg(e.message));
+  useEffect(() => { load(); }, []);
+
+  const set = (key, value) => {
+    const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
+    setForm(f => ({ ...f, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
+  };
+  async function save(e) {
+    e.preventDefault();
+    try {
+      await api(form.id ? `/me/vehicles/${form.id}` : '/me/vehicles', { method: form.id ? 'PUT' : 'POST', body: form });
+      setForm(null); setMsg('Vehicle saved.'); load();
+    } catch (err) { setMsg(err.message); }
+  }
+  async function remove(v) {
+    if (!confirm(`Remove ${v.plate_no} from your garage?`)) return;
+    try { setMsg((await api(`/me/vehicles/${v.id}`, { method: 'DELETE' })).message); load(); } catch (e) { setMsg(e.message); }
+  }
+
+  let body;
+  if (form) {
+    const makes = Object.keys(vehicleDatabase[form.type] || {});
+    // keep a make/model that is no longer in the list (e.g. saved earlier) selectable
+    const models = [...new Set([...(vehicleDatabase[form.type]?.[form.make] || []), form.model].filter(Boolean))];
+    const [from, to] = yearRanges[form.model] || [1990, new Date().getFullYear()];
+    const years = Array.from({ length: to - from + 1 }, (_, i) => String(to - i));
+    if (form.year && !years.includes(String(form.year))) years.unshift(String(form.year));
+    const input = (key, label, props = {}) => <label>{label}<input value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })} {...props} /></label>;
+    const pick = (key, label, options, disabled) => (
+      <label>{label}<select value={form[key] ?? ''} disabled={disabled} required onChange={e => set(key, e.target.value)}>
+        <option value="">-- Select --</option>{options.map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
+      </select></label>
+    );
+    body = (
+      <form className="card stack" onSubmit={save}>
+        <h3>{form.id ? 'Edit Vehicle' : 'Add a Vehicle'}</h3>
+        <div className="filter-box">
+          {pick('type', 'Vehicle Type', Object.keys(vehicleDatabase))}
+          {pick('make', 'Make', [...new Set([...makes, form.make].filter(Boolean))], !form.type)}
+          {pick('model', 'Model', models, !form.make)}
+          {pick('year', 'Year', years, !form.model)}
+          {input('plate_no', 'Registration No.', { required: true, maxLength: 20, placeholder: 'e.g., CAB-1234' })}
+          {input('mileage', 'Current Mileage (km)', { type: 'number', min: 0, placeholder: 'e.g., 45000' })}
+          {input('vin', 'Chassis / VIN', { maxLength: 30, placeholder: 'Optional' })}
+          {input('color', 'Colour', { maxLength: 30, placeholder: 'Optional' })}
+          <label>Fuel<select value={form.fuel ?? ''} onChange={e => setForm({ ...form, fuel: e.target.value })}>
+            <option value="">-- Select --</option>{['Petrol', 'Diesel', 'Hybrid', 'Electric'].map(o => <option key={o}>{o}</option>)}
+          </select></label>
+          <label>Transmission<select value={form.transmission ?? ''} onChange={e => setForm({ ...form, transmission: e.target.value })}>
+            <option value="">-- Select --</option>{['Automatic', 'Manual'].map(o => <option key={o}>{o}</option>)}
+          </select></label>
+        </div>
+        <label>Notes for the garage
+          <textarea rows={4} maxLength={2000} value={form.notes ?? ''} onChange={e => setForm({ ...form, notes: e.target.value })}
+            placeholder="Services done at other garages (date, work, mileage), known issues, parts fitted..." />
+        </label>
+        <div className="row">
+          <button className="btn"><i className="fa-solid fa-save" /> Save Vehicle</button>
+          <button type="button" className="btn btn-outline" onClick={() => setForm(null)}><i className="fa-solid fa-xmark" /> Cancel</button>
+        </div>
+      </form>
+    );
+  } else if (vehicles?.length === 0) body = (
+    <div className="card empty-state">
+      <i className="fa-solid fa-warehouse" /><h3>Your garage is empty</h3>
+      <p className="muted">Save the vehicles you own so booking is quicker and the workshop has their details.</p>
+      <button className="btn" onClick={() => setForm(BLANK)}><i className="fa-solid fa-plus" /> Add Your First Vehicle</button>
+    </div>
+  );
+  else body = (
+    <div className="service-grid">
+      {vehicles?.map(v => (
+        <div key={v.id} className="card service-card vehicle-card">
+          <div className="plate mono">{v.plate_no}</div>
+          <h3>{v.year} {v.make} {v.model}</h3>
+          <p className="muted small">
+            <i className="fa-solid fa-gauge" /> {v.mileage.toLocaleString()} km
+            {[v.fuel, v.transmission, v.color].filter(Boolean).map(x => ' · ' + x)}
+          </p>
+          {v.vin && <p className="muted small">VIN: <span className="mono">{v.vin}</span></p>}
+          {v.notes && <p className="small notes">{v.notes}</p>}
+          <button className="btn" onClick={() => nav('/services', { state: { vehicle: v } })}><i className="fa-solid fa-wrench" /> Book Service</button>
+          <div className="row">
+            <button className="btn-sm" onClick={() => setForm({ ...BLANK, ...v, year: String(v.year), mileage: String(v.mileage) })}><i className="fa-solid fa-pen" /> Edit</button>
+            <button className="btn-sm danger" onClick={() => remove(v)}><i className="fa-solid fa-trash" /> Remove</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <Page>
+      <div className="page-head">
+        <h1>My Garage</h1>
+        {!form && vehicles?.length > 0 && <button className="btn" onClick={() => setForm(BLANK)}><i className="fa-solid fa-plus" /> Add Vehicle</button>}
+      </div>
+      {msg && <p className="toast" onClick={() => setMsg('')}>{msg}</p>}
+      {body}
     </Page>
   );
 }
@@ -128,7 +242,7 @@ export function Book() {
   async function confirm() {
     setBusy(true); setError('');
     try {
-      setBooked(await api('/bookings', { method: 'POST', body: { service_id: order.service.id, vehicle: order.vehicle, mileage: order.mileage, date, time } }));
+      setBooked(await api('/bookings', { method: 'POST', body: { service_id: order.service.id, vehicle: order.vehicle, vehicle_id: order.vehicle_id, mileage: order.mileage, date, time } }));
     } catch (e) { setError(e.message); setTime(null); load(); }
     setBusy(false);
   }
@@ -167,7 +281,7 @@ export function Book() {
             })}
           </div>
           {error && <p className="alert">{error}</p>}
-          <button className="btn btn-lg full" disabled={!date || !time || busy} onClick={confirm}>{busy ? 'Booking...' : 'Confirm Booking'}</button>
+          <button className="btn btn-lg full" disabled={!date || !time || busy} onClick={confirm}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Booking...</> : <><i className="fa-solid fa-calendar-check" /> Confirm Booking</>}</button>
           <p className="muted small center">No online payment — pay at the counter when you collect your vehicle.</p>
         </div>
       </div>
@@ -286,7 +400,7 @@ export function Profile() {
           {field('address', 'Address', '123 Galle Road, Colombo')}
           {form ? <div className="row">
             <button className="btn"><i className="fa-solid fa-save" /> Save Changes</button>
-            <button type="button" className="btn btn-outline" onClick={() => setForm(null)}>Cancel</button>
+            <button type="button" className="btn btn-outline" onClick={() => setForm(null)}><i className="fa-solid fa-xmark" /> Cancel</button>
           </div> : <button type="button" className="btn btn-dark" onClick={() => setForm({ name: profile.name, phone: profile.phone, address: profile.address })}>
             <i className="fa-solid fa-pen-to-square" /> Edit Profile</button>}
         </form>
@@ -329,7 +443,7 @@ export function Rate() {
       </div>
       <textarea rows={3} maxLength={1000} placeholder="Leave a comment (optional)..." value={review} onChange={e => setReview(e.target.value)} />
       {error && <p className="alert">{error}</p>}
-      <button className="btn btn-lg">Submit Rating</button>
+      <button className="btn btn-lg"><i className="fa-solid fa-star" /> Submit Rating</button>
     </form>
   );
   return <Page><div className="card center-card">{body}<p><Link to="/history">Back to History</Link></p></div></Page>;

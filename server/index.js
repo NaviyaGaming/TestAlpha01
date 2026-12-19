@@ -48,12 +48,26 @@ app.use((req, res, next) => {
 });
 
 // ---------- auth ----------
+// The JWT is checked locally against Supabase's cached public signing key (no network trip),
+// and profiles are cached briefly, so a logged-in request no longer costs two extra database round trips.
+// ponytail: a token stays valid until it expires (~1h) even after sign-out; switch back to getUser() if instant revocation matters.
+const profileCache = new Map(); // user id -> { profile, until }
+const PROFILE_TTL = 30e3;
+const forgetProfiles = () => profileCache.clear(); // call after any role/profile change
+
 async function auth(req, res, next) {
   const token = req.headers.authorization?.replace(/^Bearer /, '');
   if (!token) return res.status(401).json({ error: 'Not logged in.' });
-  const { data, error } = await db.auth.getUser(token);
-  if (error || !data.user) return res.status(401).json({ error: 'Session expired. Please log in again.' });
-  req.user = must(await db.from('profiles').select('*').eq('id', data.user.id).maybeSingle());
+  const { data, error } = await db.auth.getClaims(token);
+  const id = data?.claims?.sub;
+  if (error || !id) return res.status(401).json({ error: 'Session expired. Please log in again.' });
+  const hit = profileCache.get(id);
+  if (hit && hit.until > Date.now()) req.user = hit.profile;
+  else {
+    req.user = must(await db.from('profiles').select('*').eq('id', id).maybeSingle());
+    if (profileCache.size > 5000) profileCache.clear();
+    if (req.user) profileCache.set(id, { profile: req.user, until: Date.now() + PROFILE_TTL });
+  }
   if (!req.user) return res.status(401).json({ error: 'Profile not found.' });
   next();
 }
@@ -74,22 +88,59 @@ app.put('/api/me', auth, async (req, res) => {
   const p = must(await db.from('profiles')
     .update({ name: clean(name, 100), phone: clean(phone, 30), address: clean(address, 200) })
     .eq('id', req.user.id).select().single());
+  profileCache.delete(req.user.id);
   res.json(p);
+});
+
+// ---------- my garage (saved vehicles) ----------
+function vehicleFields(body) {
+  const v = {
+    type: clean(body.type, 20), make: clean(body.make, 60), model: clean(body.model, 60),
+    year: parseInt(body.year), plate_no: clean(body.plate_no, 20).toUpperCase(),
+    vin: clean(body.vin, 30) || null, color: clean(body.color, 30) || null,
+    fuel: clean(body.fuel, 20) || null, transmission: clean(body.transmission, 20) || null,
+    mileage: Math.max(0, parseInt(body.mileage) || 0), notes: clean(body.notes, 2000) || null,
+  };
+  if (!v.type || !v.make || !v.model) fail(400, 'Please select vehicle type, make and model.');
+  if (!(v.year >= 1950 && v.year <= 2100)) fail(400, 'Please select a valid year.');
+  if (!v.plate_no) fail(400, 'Registration (plate) number is required.');
+  return v;
+}
+
+app.get('/api/me/vehicles', auth, async (req, res) =>
+  res.json(must(await db.from('vehicles').select('*').eq('user_id', req.user.id).order('created_at'))));
+
+app.post('/api/me/vehicles', auth, async (req, res) =>
+  res.status(201).json(must(await db.from('vehicles').insert({ ...vehicleFields(req.body), user_id: req.user.id }).select().single())));
+
+app.put('/api/me/vehicles/:id', auth, async (req, res) => {
+  const v = must(await db.from('vehicles').update(vehicleFields(req.body))
+    .eq('id', req.params.id).eq('user_id', req.user.id).select().maybeSingle());
+  res.json(v || fail(404, 'Vehicle not found.'));
+});
+
+app.delete('/api/me/vehicles/:id', auth, async (req, res) => {
+  must(await db.from('vehicles').delete().eq('id', req.params.id).eq('user_id', req.user.id));
+  res.json({ message: 'Vehicle removed.' });
 });
 
 // ---------- catalogue & availability ----------
 app.get('/api/services', auth, async (req, res) => {
   const model = clean(req.query.model, 60);
-  const own = model ? must(await db.from('service_packages').select('*').eq('model', model).order('id')) : [];
-  res.json(own.length ? own : must(await db.from('service_packages').select('*').is('model', null).order('id')));
+  // One query for the model's own packages plus the defaults; use the defaults only if the model has none.
+  const q = db.from('service_packages').select('*').order('id');
+  const rows = must(await (model ? q.or(`model.is.null,model.eq."${model.replace(/["\\]/g, '')}"`) : q.is('model', null)));
+  const own = rows.filter(r => r.model);
+  res.json(own.length ? own : rows.filter(r => !r.model));
 });
 
 // Slots taken + blocked dates for one month (YYYY-MM).
 app.get('/api/availability', auth, async (req, res) => {
   const [from, to] = monthRange(req.query.month) || fail(400, 'month must be YYYY-MM');
-  const rows = must(await db.from('bookings').select('booking_date, booking_time')
-    .neq('status', 'Cancelled').gte('booking_date', from).lt('booking_date', to));
-  const blocked = must(await db.from('blocked_dates').select('date, reason').gte('date', from).lt('date', to));
+  const [rows, blocked] = (await Promise.all([
+    db.from('bookings').select('booking_date, booking_time').neq('status', 'Cancelled').gte('booking_date', from).lt('booking_date', to),
+    db.from('blocked_dates').select('date, reason').gte('date', from).lt('date', to),
+  ])).map(must);
   const taken = {};
   for (const r of rows) (taken[r.booking_date] ??= []).push(r.booking_time);
   res.json({ taken, blocked, slots: SLOTS });
@@ -101,21 +152,28 @@ app.get('/api/me/bookings', auth, async (req, res) => {
 });
 
 app.post('/api/bookings', auth, async (req, res) => {
-  const { service_id, vehicle, mileage, date, time } = req.body;
+  const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
   const vehicleDetails = clean(vehicle, 100) || fail(400, 'Vehicle details are required.');
   if (!SLOTS.includes(time)) fail(400, 'Please pick a valid time slot.');
   const dErr = dateError(String(date));
   if (dErr) fail(400, dErr);
   if (slotStarted(date, time)) fail(400, 'That time slot has already started. Please pick a later one.');
-  if (must(await db.from('blocked_dates').select('id').eq('date', date)).length) fail(400, 'The service center is closed that day.');
-  const pkg = must(await db.from('service_packages').select('*').eq('id', service_id).maybeSingle()) || fail(400, 'Unknown service.');
+  const [savedRow, blockedRows, pkg] = (await Promise.all([
+    vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', req.user.id).maybeSingle() : { data: null },
+    db.from('blocked_dates').select('id').eq('date', date),
+    db.from('service_packages').select('*').eq('id', service_id).maybeSingle(),
+  ])).map(must);
+  const saved = vehicle_id ? savedRow || fail(400, 'Unknown vehicle.') : null;
+  if (blockedRows.length) fail(400, 'The service center is closed that day.');
+  if (!pkg) fail(400, 'Unknown service.');
 
   const { data, error } = await db.from('bookings').insert({
-    user_id: req.user.id, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
+    user_id: req.user.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
     price: pkg.price, vehicle_mileage: Math.max(0, parseInt(mileage) || 0), booking_date: date, booking_time: time,
   }).select().single();
   if (error?.code === '23505') fail(409, 'Sorry, that slot was just taken. Please pick another.');
   if (error) throw error;
+  if (saved && data.vehicle_mileage > saved.mileage) must(await db.from('vehicles').update({ mileage: data.vehicle_mileage }).eq('id', saved.id));
 
   sendMail(req.user.email, `Booking Confirmed - Invoice #INV-${data.id}`, `
     <h2>Your service is booked!</h2>
@@ -228,7 +286,7 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
 });
 
 app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
-  res.json(must(await db.from('bookings').select('*').eq('assigned_mechanic_id', req.user.mechanic_id ?? -1)
+  res.json(must(await db.from('bookings').select('*, vehicles(*)').eq('assigned_mechanic_id', req.user.mechanic_id ?? -1)
     .in('status', NEEDS_MECHANIC).order('created_at')));
 });
 
@@ -249,11 +307,11 @@ app.post('/api/admin/bookings/:id/paid', admin, async (req, res) => {
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
 async function adminBookings({ search = '', status = '' }) {
-  const all = must(await db.from('bookings').select('*, profiles(name, email), mechanics(name)').order('created_at', { ascending: false }));
+  const all = must(await db.from('bookings').select('*, profiles(name, email), mechanics(name), vehicles(*)').order('created_at', { ascending: false }));
   const s = String(search).toLowerCase();
   return all.filter(b =>
     (status ? b.status === status : b.status !== 'Cancelled') &&
-    (!s || [b.profiles?.email, b.vehicle_details, b.service_name, `inv-${b.id}`, String(b.id)].some(x => x?.toLowerCase().includes(s))));
+    (!s || [b.profiles?.email, b.vehicle_details, b.vehicles?.plate_no, b.service_name, `inv-${b.id}`, String(b.id)].some(x => x?.toLowerCase().includes(s))));
 }
 
 app.get('/api/admin/bookings', admin, async (req, res) => res.json(await adminBookings(req.query)));
@@ -267,7 +325,12 @@ app.get('/api/admin/export.csv', admin, async (req, res) => {
 });
 
 app.get('/api/admin/dashboard', admin, async (req, res) => {
-  const all = must(await db.from('bookings').select('service_name, price, status, paid_at').neq('status', 'Cancelled'));
+  const [all, mechanics, ratings] = (await Promise.all([
+    db.from('bookings').select('service_name, price, status, paid_at').neq('status', 'Cancelled'),
+    db.from('mechanics').select('*').order('id'),
+    db.from('ratings').select('rating, review, created_at, bookings(vehicle_details, service_name), profiles(name)')
+      .order('created_at', { ascending: false }).limit(6),
+  ])).map(must);
   const days = [...Array(7)].map((_, i) => new Date(Date.now() - (6 - i) * 864e5).toLocaleDateString('en-CA'));
   const revenue = Object.fromEntries(days.map(d => [d, 0]));
   const popular = {};
@@ -282,9 +345,7 @@ app.get('/api/admin/dashboard', admin, async (req, res) => {
   }
   res.json({
     totalBookings: all.length, totalRevenue, unpaid, revenue, popular,
-    mechanics: must(await db.from('mechanics').select('*').order('id')),
-    ratings: must(await db.from('ratings').select('rating, review, created_at, bookings(vehicle_details, service_name), profiles(name)')
-      .order('created_at', { ascending: false }).limit(6)),
+    mechanics, ratings,
   });
 });
 
@@ -308,15 +369,19 @@ app.delete('/api/admin/services/:id', admin, async (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/mechanics', admin, async (req, res) => res.json({
-  mechanics: must(await db.from('mechanics').select('*, profiles(id, email)').order('id')),
-  customers: must(await db.from('profiles').select('id, email, name').eq('role', 'customer').order('email')),
-  admins: must(await db.from('profiles').select('id, email, name').eq('role', 'admin').order('email')),
-}));
+app.get('/api/admin/mechanics', admin, async (req, res) => {
+  const [mechanics, customers, admins] = (await Promise.all([
+    db.from('mechanics').select('*, profiles(id, email)').order('id'),
+    db.from('profiles').select('id, email, name').eq('role', 'customer').order('email'),
+    db.from('profiles').select('id, email, name').eq('role', 'admin').order('email'),
+  ])).map(must);
+  res.json({ mechanics, customers, admins });
+});
 
 app.post('/api/admin/admins', admin, async (req, res) => {
   const done = must(await db.from('profiles').update({ role: 'admin' }).eq('id', req.body.user_id).eq('role', 'customer').select('email'));
   if (!done.length) fail(400, 'Pick a registered customer account.');
+  forgetProfiles();
   res.json({ message: `${done[0].email} is now an admin.` });
 });
 
@@ -324,6 +389,7 @@ app.delete('/api/admin/admins/:id', admin, async (req, res) => {
   if (req.params.id === req.user.id) fail(400, 'You cannot remove your own admin access.');
   const done = must(await db.from('profiles').update({ role: 'customer' }).eq('id', req.params.id).eq('role', 'admin').select('email'));
   if (!done.length) fail(404, 'Admin not found.');
+  forgetProfiles();
   res.json({ message: `${done[0].email} is no longer an admin.` });
 });
 
@@ -339,6 +405,7 @@ app.post('/api/admin/mechanics/grant', admin, async (req, res) => {
   if (linked) fail(400, `That mechanic profile is already linked to ${linked.email}.`);
   const done = must(await db.from('profiles').update({ role: 'mechanic', mechanic_id }).eq('id', user_id).eq('role', 'customer').select('email'));
   if (!done.length) fail(400, 'Pick a registered customer account.');
+  forgetProfiles();
   res.json({ message: `Mechanic portal access granted to ${done[0].email}.` });
 });
 
@@ -346,6 +413,7 @@ app.delete('/api/admin/mechanics/access/:userId', admin, async (req, res) => {
   const done = must(await db.from('profiles').update({ role: 'customer', mechanic_id: null })
     .eq('id', req.params.userId).eq('role', 'mechanic').select('email'));
   if (!done.length) fail(404, 'Mechanic login not found.');
+  forgetProfiles();
   res.json({ message: `${done[0].email} no longer has mechanic access.` });
 });
 
@@ -354,16 +422,17 @@ app.delete('/api/admin/mechanics/:id', admin, async (req, res) => {
   if (!m.is_available) fail(400, 'This mechanic is on a job. Finish or reassign it first.');
   must(await db.from('profiles').update({ role: 'customer', mechanic_id: null }).eq('mechanic_id', req.params.id));
   must(await db.from('mechanics').delete().eq('id', req.params.id));
+  forgetProfiles();
   res.json({ message: 'Mechanic removed.' });
 });
 
 app.get('/api/admin/calendar', admin, async (req, res) => {
   const [from, to] = monthRange(req.query.month) || fail(400, 'month must be YYYY-MM');
-  res.json({
-    bookings: must(await db.from('bookings').select('id, booking_date, booking_time, status')
-      .neq('status', 'Cancelled').gte('booking_date', from).lt('booking_date', to)),
-    blocked: must(await db.from('blocked_dates').select('*').order('date')),
-  });
+  const [bookings, blocked] = (await Promise.all([
+    db.from('bookings').select('id, booking_date, booking_time, status').neq('status', 'Cancelled').gte('booking_date', from).lt('booking_date', to),
+    db.from('blocked_dates').select('*').order('date'),
+  ])).map(must);
+  res.json({ bookings, blocked });
 });
 
 app.post('/api/admin/blocked', admin, async (req, res) => {
@@ -403,17 +472,22 @@ app.post('/api/chat', rateLimit(3, 10 * 60e3), async (req, res) => {
 
 app.get('/api/chat/:token', async (req, res) => {
   const s = await chatByToken(req.params.token);
-  must(await db.from('chat_sessions').update({ user_last_seen: new Date().toISOString() }).eq('id', s.id));
-  res.json({ status: s.status, messages: await chatMessages(s.id, req.query.after) });
+  const [, messages] = await Promise.all([
+    db.from('chat_sessions').update({ user_last_seen: new Date().toISOString() }).eq('id', s.id).then(must),
+    chatMessages(s.id, req.query.after),
+  ]);
+  res.json({ status: s.status, messages });
 });
 
 app.post('/api/chat/:token', rateLimit(30, 10 * 60e3), async (req, res) => {
   const s = await chatByToken(req.params.token);
   if (s.status !== 'open') fail(403, 'This chat is closed.');
   const message = clean(req.body.message, 2000) || fail(422, 'Message is empty.');
-  must(await db.from('chat_messages').insert({ session_id: s.id, sender: 'user', message }));
   const now = new Date().toISOString();
-  must(await db.from('chat_sessions').update({ last_activity: now, user_last_seen: now }).eq('id', s.id));
+  (await Promise.all([
+    db.from('chat_messages').insert({ session_id: s.id, sender: 'user', message }),
+    db.from('chat_sessions').update({ last_activity: now, user_last_seen: now }).eq('id', s.id),
+  ])).forEach(must);
   res.status(201).json({ ok: true });
 });
 
@@ -421,16 +495,21 @@ app.get('/api/admin/chats', admin, async (req, res) =>
   res.json(must(await db.from('chat_overview').select('*').order('last_activity', { ascending: false }).limit(100))));
 
 app.get('/api/admin/chats/:id', admin, async (req, res) => {
-  const s = must(await db.from('chat_overview').select('*').eq('id', req.params.id).maybeSingle()) || fail(404, 'Chat not found.');
-  const messages = await chatMessages(s.id, req.query.after);
-  must(await db.from('chat_messages').update({ is_read: true }).eq('session_id', s.id).eq('sender', 'user').eq('is_read', false));
-  res.json({ ...s, messages });
+  const id = parseInt(req.params.id) || fail(404, 'Chat not found.');
+  const [s, messages] = await Promise.all([
+    db.from('chat_overview').select('*').eq('id', id).maybeSingle().then(must),
+    chatMessages(id, req.query.after),
+    db.from('chat_messages').update({ is_read: true }).eq('session_id', id).eq('sender', 'user').eq('is_read', false).then(must),
+  ]);
+  res.json({ ...(s || fail(404, 'Chat not found.')), messages });
 });
 
 app.post('/api/admin/chats/:id', admin, async (req, res) => {
   const message = clean(req.body.message, 2000) || fail(422, 'Message is empty.');
-  must(await db.from('chat_messages').insert({ session_id: req.params.id, sender: 'admin', message, is_read: true }));
-  must(await db.from('chat_sessions').update({ last_activity: new Date().toISOString() }).eq('id', req.params.id));
+  (await Promise.all([
+    db.from('chat_messages').insert({ session_id: req.params.id, sender: 'admin', message, is_read: true }),
+    db.from('chat_sessions').update({ last_activity: new Date().toISOString() }).eq('id', req.params.id),
+  ])).forEach(must);
   res.status(201).json({ ok: true });
 });
 

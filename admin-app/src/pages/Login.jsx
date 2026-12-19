@@ -39,7 +39,7 @@ export function Login() {
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
         <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
         {error && <p className="alert">{error}</p>}
-        <button className="btn btn-lg" disabled={busy}>{busy ? 'Signing in...' : 'Sign In'}</button>
+        <button className="btn btn-lg" disabled={busy}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Signing in...</> : <><i className="fa-solid fa-right-to-bracket" /> Sign In</>}</button>
       </form>
     </div>
   );

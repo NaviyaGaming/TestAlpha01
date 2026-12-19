@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { configured } from './supabase';
 import { AuthProvider, Protected } from './auth';
 import { Home, Login, Register } from './pages/Public';
-import { Services, Book, History, Profile, Rate } from './pages/Customer';
+import { Services, Book, History, Profile, Rate, Garage } from './pages/Customer';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root'));
@@ -22,6 +22,7 @@ if (!configured) {
           <Route path="/register" element={<Register />} />
           <Route path="/services" element={user(<Services />)} />
           <Route path="/book" element={user(<Book />)} />
+          <Route path="/garage" element={user(<Garage />)} />
           <Route path="/history" element={user(<History />)} />
           <Route path="/profile" element={user(<Profile />)} />
           <Route path="/rate/:id" element={user(<Rate />)} />

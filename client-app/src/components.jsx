@@ -18,15 +18,23 @@ export function Header() {
   const nav = useNavigate();
   return (
     <header className="top-header">
-      <Brand />
-      <nav className="nav">
+      <div className="header-inner">
+        <Brand />
         {profile ? <>
-          <NavLink to="/services">Book Service</NavLink>
-          <NavLink to="/history">History</NavLink>
-          <NavLink to="/profile" className="avatar" title={profile.email}>{initials(profile.name || profile.email)}</NavLink>
-          <button className="link danger" onClick={async () => { await logout(); nav('/'); }}>Logout</button>
+          <nav className="nav">
+            <NavLink to="/services"><i className="fa-solid fa-wrench" /> Book Service</NavLink>
+            <NavLink to="/garage"><i className="fa-solid fa-warehouse" /> My Garage</NavLink>
+            <NavLink to="/history"><i className="fa-solid fa-clock-rotate-left" /> History</NavLink>
+          </nav>
+          <div className="user-menu">
+            <NavLink to="/profile" className="user-chip" title={profile.email}>
+              <span className="avatar">{initials(profile.name || profile.email)}</span>
+              <span className="user-name">{(profile.name || profile.email).split(/[ @]/)[0]}</span>
+            </NavLink>
+            <button className="logout-btn" onClick={async () => { await logout(); nav('/'); }} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
+          </div>
         </> : <Link to="/login" className="btn">Login</Link>}
-      </nav>
+      </div>
     </header>
   );
 }
@@ -65,13 +73,20 @@ export function MonthCalendar({ month, setMonth, dayProps }) {
   );
 }
 
+// Runs fn now and every ms. Skips while the tab is hidden, never overlaps a slow request,
+// and refreshes immediately when the tab becomes visible again.
 export function usePoll(fn, ms, deps = []) {
   useEffect(() => {
-    let alive = true;
-    const tick = () => alive && fn();
+    let alive = true, busy = false;
+    const tick = async () => {
+      if (!alive || busy || document.hidden) return;
+      busy = true;
+      try { await fn(); } catch { /* the caller shows its own errors */ } finally { busy = false; }
+    };
     tick();
     const t = setInterval(tick, ms);
-    return () => { alive = false; clearInterval(t); };
+    document.addEventListener('visibilitychange', tick);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', tick); };
   }, deps);
 }
 
@@ -148,7 +163,7 @@ export function ChatWidget() {
             <textarea name="message" placeholder="How can we help?" maxLength={2000} rows={3} required />
             <input name="website" className="hp" tabIndex={-1} autoComplete="off" aria-hidden="true" />
             {error && <p className="error">{error}</p>}
-            <button className="btn">Start chat</button>
+            <button className="btn"><i className="fa-solid fa-paper-plane" /> Start chat</button>
           </form>
         ) : <>
           <div className="chat-log" ref={log} aria-live="polite">
@@ -157,7 +172,7 @@ export function ChatWidget() {
           {status === 'open' ? (
             <form onSubmit={send} className="composer">
               <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a message..." maxLength={2000} />
-              <button className="btn"><i className="fa-solid fa-paper-plane" /></button>
+              <button className="btn" title="Send" aria-label="Send message"><i className="fa-solid fa-paper-plane" /></button>
             </form>
           ) : <p className="muted small">This conversation was closed. <button className="link" onClick={reset}>Start a new one</button></p>}
           {error && <p className="error">{error}</p>}

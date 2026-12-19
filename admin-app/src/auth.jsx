@@ -41,7 +41,7 @@ export function Protected({ roles, children }) {
     <div className="card center-card">
       <h2>Staff only</h2>
       <p className="muted">{profile.email} is a customer account. Use the customer site to book services.</p>
-      <button className="btn" onClick={logout}>Sign out</button>
+      <button className="btn" onClick={logout}><i className="fa-solid fa-right-from-bracket" /> Sign out</button>
     </div>
   );
   if (!roles.includes(profile.role)) return <Navigate to={homeFor(profile.role)} replace />;

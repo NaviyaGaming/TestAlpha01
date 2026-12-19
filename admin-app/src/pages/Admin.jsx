@@ -15,22 +15,26 @@ export function AdminLayout() {
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }, [dark]);
 
-  return <>
-    <header className="top-header">
+  return <div className="admin-shell">
+    <aside className="side-nav">
       <Brand to="/" suffix="Admin" />
-      <nav className="nav">
-        <NavLink to="/" end>Dashboard</NavLink>
-        <NavLink to="/services">Services</NavLink>
-        <NavLink to="/mechanics">Staff</NavLink>
-        <NavLink to="/calendar">Calendar</NavLink>
-        <NavLink to="/chat">Messages</NavLink>
-        <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
-        <span className="muted small">{profile.email}</span>
-        <button className="link danger" onClick={logout}>Logout</button>
+      <nav>
+        <NavLink to="/" end><i className="fa-solid fa-gauge" /> Dashboard</NavLink>
+        <NavLink to="/services"><i className="fa-solid fa-screwdriver-wrench" /> Services</NavLink>
+        <NavLink to="/mechanics"><i className="fa-solid fa-users" /> Staff</NavLink>
+        <NavLink to="/calendar"><i className="fa-solid fa-calendar-days" /> Calendar</NavLink>
+        <NavLink to="/chat"><i className="fa-solid fa-comments" /> Messages</NavLink>
       </nav>
-    </header>
+      <div className="side-foot">
+        <span className="muted small">{profile.email}</span>
+        <div className="row">
+          <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
+          <button className="btn-sm danger icon-only" onClick={logout} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
+        </div>
+      </div>
+    </aside>
     <main className="container wide"><Outlet /></main>
-  </>;
+  </div>;
 }
 
 function useMsg() {
@@ -42,14 +46,16 @@ function useMsg() {
 export function Dashboard() {
   const [stats, setStats] = useState(null);
   const [rows, setRows] = useState(null);
+  const [jobs, setJobs] = useState(null);
   const [filter, setFilter] = useState({ search: '', status: '' });
   const [toast, setMsg] = useMsg();
   const qs = () => new URLSearchParams(filter).toString();
 
   const loadStats = () => api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message));
   const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
-  useEffect(() => { loadStats(); loadRows(); }, []);
-  const reload = () => { loadStats(); loadRows(); };
+  const loadJobs = () => api('/admin/bookings').then(all => setJobs(all.filter(b => b.status !== 'Completed'))).catch(e => setMsg(e.message));
+  useEffect(() => { loadStats(); loadRows(); loadJobs(); }, []);
+  const reload = () => { loadStats(); loadRows(); loadJobs(); };
 
   async function act(promise) {
     try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
@@ -63,6 +69,26 @@ export function Dashboard() {
   return <>
     {toast}
     <div className="page-head"><h1>Service Center Overview</h1></div>
+
+    <h3>Active Job Cards <span className="muted small">({jobs?.length ?? 0})</span></h3>
+    {jobs?.length === 0 && <div className="card empty-state"><i className="fa-solid fa-mug-hot" /><h3>No Active Jobs</h3></div>}
+    <div className="jobs-grid">
+      {jobs?.map(b => (
+        <div key={b.id} className="card admin-job">
+          <div className="row between"><span className="mono muted small">#INV-{b.id}</span>
+            {b.paid_at ? <span className="badge badge-success">Paid</span> : <span className="badge badge-warning">Unpaid</span>}</div>
+          <h3>{b.vehicle_details}</h3>
+          <p><i className="fa-solid fa-wrench" /> {b.service_name} · {money(b.price)}</p>
+          <p className="muted small"><i className="fa-solid fa-gauge" /> {b.vehicle_mileage} km</p>
+          {b.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[b.vehicles.plate_no, b.vehicles.vin && 'VIN ' + b.vehicles.vin, b.vehicles.fuel, b.vehicles.transmission, b.vehicles.color].filter(Boolean).join(' · ')}</p>}
+          {b.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {b.vehicles.notes}</p>}
+          <p className="muted small"><i className="fa-solid fa-calendar" /> {fmtDate(b.booking_date)}, {b.booking_time}</p>
+          <p className="muted small"><i className="fa-solid fa-user" /> {b.profiles?.name || b.profiles?.email}</p>
+          <p>{b.mechanics?.name ? <span className="badge badge-info"><i className="fa-solid fa-user-gear" /> {b.mechanics.name}</span> : <span className="muted small">Unassigned</span>}</p>
+          <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>
+        </div>
+      ))}
+    </div>
 
     <div className="card mech-team">
       <div>
@@ -125,7 +151,7 @@ export function Dashboard() {
               <td className="actions">
                 {b.paid_at ? <span className="badge badge-success">Paid</span>
                   : b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark Paid</button>}
-                <button className="btn-sm" title="Invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
+                <button className="btn-sm icon-only" title="Download invoice" aria-label="Download invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
               </td>
             </tr>
           ))}
@@ -187,7 +213,7 @@ export function AdminServices() {
           <tr key={s.id}>
             <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}</td>
             <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
-            <td><button className="btn-sm danger" onClick={() => remove(s)}><i className="fa-solid fa-trash" /> Delete</button></td>
+            <td><button className="btn-sm danger icon-only" onClick={() => remove(s)} title="Delete service" aria-label="Delete service"><i className="fa-solid fa-trash" /></button></td>
           </tr>
         ))}</tbody>
       </table>
@@ -248,7 +274,7 @@ export function AdminMechanics() {
         <div key={a.id} className="row between list-row">
           <span><i className="fa-solid fa-user-shield muted" /> {a.email}{a.name ? <span className="muted small"> ({a.name})</span> : ''}</span>
           {a.id === profile.id ? <span className="muted small">You</span> :
-            <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)}>Remove admin</button>}
+            <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)} title="Remove admin access" aria-label="Remove admin access"><i className="fa-solid fa-user-minus" /></button>}
         </div>
       ))}
     </form>
@@ -259,10 +285,10 @@ export function AdminMechanics() {
           <tr key={m.id}>
             <td className="mono">#{m.id}</td><td>{m.name}</td>
             <td className="muted small">{m.profiles?.length ? m.profiles.map(p => (
-              <div key={p.id}>{p.email} <button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/access/${p.id}`, `Remove mechanic portal access from ${p.email}?`)}>Revoke</button></div>
+              <div key={p.id}>{p.email} <button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/access/${p.id}`, `Remove mechanic portal access from ${p.email}?`)} title="Revoke portal access" aria-label="Revoke portal access"><i className="fa-solid fa-user-slash" /></button></div>
             )) : 'No login yet'}</td>
             <td><span className={'badge ' + (m.is_available ? 'badge-success' : 'badge-warning')}>{m.is_available ? 'Available' : 'Busy'}</span></td>
-            <td><button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/${m.id}`, `Remove mechanic ${m.name}? Their login (if any) becomes a customer account.`)}>Remove</button></td>
+            <td><button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/${m.id}`, `Remove mechanic ${m.name}? Their login (if any) becomes a customer account.`)} title="Remove mechanic" aria-label="Remove mechanic"><i className="fa-solid fa-trash" /></button></td>
           </tr>
         ))}</tbody>
       </table>
@@ -386,8 +412,10 @@ export function AdminChat() {
           <div className="row between chat-head">
             <div><strong>{chat.first_name} {chat.last_name}</strong> <span className="muted small">{chat.email} · {chat.online ? 'Online' : 'Offline'}</span></div>
             <div className="row">
-              <button className="btn-sm" onClick={() => setStatus(chat.status === 'open' ? 'closed' : 'open')}>{chat.status === 'open' ? 'Close chat' : 'Reopen'}</button>
-              <button className="btn-sm danger" onClick={remove}><i className="fa-solid fa-trash" /></button>
+              <button className="btn-sm icon-only" onClick={() => setStatus(chat.status === 'open' ? 'closed' : 'open')}
+                title={chat.status === 'open' ? 'Close chat' : 'Reopen chat'} aria-label={chat.status === 'open' ? 'Close chat' : 'Reopen chat'}>
+                <i className={'fa-solid ' + (chat.status === 'open' ? 'fa-lock' : 'fa-lock-open')} /></button>
+              <button className="btn-sm danger icon-only" onClick={remove} title="Delete chat" aria-label="Delete chat"><i className="fa-solid fa-trash" /></button>
             </div>
           </div>
           <div className="chat-log tall" ref={log}>
@@ -395,7 +423,7 @@ export function AdminChat() {
           </div>
           <form className="composer" onSubmit={send}>
             <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a reply..." maxLength={2000} />
-            <button className="btn"><i className="fa-solid fa-paper-plane" /></button>
+            <button className="btn" title="Send" aria-label="Send message"><i className="fa-solid fa-paper-plane" /></button>
           </form>
         </>}
       </div>

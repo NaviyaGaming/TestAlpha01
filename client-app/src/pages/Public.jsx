@@ -41,7 +41,7 @@ export function Home() {
         <div className="features">
           <div className="card feature"><i className="fa-solid fa-location-dot" /><h3>Visit the Workshop</h3><p className="muted">124 Galle Road, Colombo, Sri Lanka</p></div>
           <div className="card feature"><i className="fa-solid fa-phone" /><h3>Call the Service Desk</h3><p className="muted">+94 11 234 5678</p></div>
-          <div className="card feature"><i className="fa-solid fa-comments" /><h3>Chat With Us</h3><button className="btn" onClick={openChat}>Start a live chat</button></div>
+          <div className="card feature"><i className="fa-solid fa-comments" /><h3>Chat With Us</h3><button className="btn" onClick={openChat}><i className="fa-solid fa-comments" /> Start a live chat</button></div>
         </div>
       </section>
       <footer className="footer">© TorquePoint — Vehicle Service Management System</footer>
@@ -130,7 +130,7 @@ export function Login() {
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
         <label>Password<PasswordInput name="password" required autoComplete="current-password" /></label>
         {error && <p className="alert">{error}</p>}
-        <button className="btn btn-lg" disabled={busy}>{busy ? 'Signing in...' : 'Sign In'}</button>
+        <button className="btn btn-lg" disabled={busy}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Signing in...</> : <><i className="fa-solid fa-right-to-bracket" /> Sign In</>}</button>
       </form>
       <p className="center muted">Don't have an account? <Link to="/register">Sign Up</Link></p>
     </AuthShell>
@@ -174,7 +174,7 @@ export function Register() {
         <label>Password<PasswordInput name="password" required minLength={6} autoComplete="new-password" /></label>
         <label>Confirm Password<PasswordInput name="confirm" required autoComplete="new-password" /></label>
         {error && <p className="alert">{error}</p>}
-        <button className="btn btn-lg" disabled={busy}>{busy ? 'Creating...' : 'Create Account'}</button>
+        <button className="btn btn-lg" disabled={busy}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Creating...</> : <><i className="fa-solid fa-user-plus" /> Create Account</>}</button>
       </form>
       <p className="center muted">Already have an account? <Link to="/login">Sign In</Link></p>
     </AuthShell>

@@ -119,7 +119,9 @@ export function Dashboard() {
 function TeamEditor({ job, close, save }) {
   const dialog = useRef(null);
   const [team, setTeam] = useState(null);
-  const [ids, setIds] = useState(job.mechanic_ids);
+  const multiple = Array.isArray(job.mechanic_ids);
+  const previous = job.mechanic_ids ?? (job.assigned_mechanic_id ? [job.assigned_mechanic_id] : []);
+  const [ids, setIds] = useState(previous);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -130,28 +132,29 @@ function TeamEditor({ job, close, save }) {
   async function submit() {
     setBusy(true);
     try {
-      await api(`/admin/bookings/${job.id}/mechanics`, { method: 'PATCH', body: { ids, previous: job.mechanic_ids } });
+      await api(`/admin/bookings/${job.id}/mechanics`, { method: 'PATCH', body: { ids, previous } });
       save();
     } catch (e) { setError(e.message); setBusy(false); }
   }
 
   return <dialog ref={dialog} className="team-editor" aria-labelledby="team-title" onCancel={e => busy ? e.preventDefault() : close()}>
-    <h2 id="team-title">Assign mechanics</h2>
+    <h2 id="team-title">{multiple ? 'Assign mechanics' : 'Assign mechanic'}</h2>
     <p className="muted">#INV-{job.id} · {job.vehicle_details}</p>
-    <p className="small">Selected mechanics are reserved immediately. Uncheck a name to release it.</p>
+    <p className="small">{multiple ? 'Select one or more mechanics. Uncheck a name to release it.' : 'Select one available mechanic or leave the job unassigned.'}</p>
+    {!multiple && <label className="list-row"><input type="radio" name="mechanic" disabled={busy} checked={!ids.length} onChange={() => setIds([])} />Unassigned</label>}
     {error && <p role="alert" className="danger">{error}</p>}
     {team?.length === 0 && <p>Add mechanics in Staff first.</p>}
     {team?.map(m => {
-      const taken = !m.is_available && !job.mechanic_ids.includes(m.id);
+      const taken = !m.is_available && !previous.includes(m.id);
       return <label key={m.id} className="list-row">
-        <input type="checkbox" checked={ids.includes(m.id)} disabled={busy || taken}
-          onChange={e => setIds(e.target.checked ? [...ids, m.id] : ids.filter(id => id !== m.id))} />
+        <input type={multiple ? "checkbox" : "radio"} name="mechanic" checked={ids.includes(m.id)} disabled={busy || taken}
+          onChange={e => setIds(!multiple ? [m.id] : e.target.checked ? [...ids, m.id] : ids.filter(id => id !== m.id))} />
         {m.name} <span className="muted">#{m.id} {taken && '· Busy'}</span>
       </label>;
     })}
     <div className="row between">
       <button className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
-      <button className="btn" disabled={busy || !team} onClick={submit}>Save team ({ids.length})</button>
+      <button className="btn" disabled={busy || !team} onClick={submit}>{multiple ? `Save team (${ids.length})` : 'Save assignment'}</button>
     </div>
   </dialog>;
 }
@@ -213,7 +216,7 @@ export function JobCards() {
                 {b.team.map((name, i) => <span className="badge badge-info" key={i}>{name}</span>)}
                 {!b.team.length && <span className="muted small">Unassigned</span>}
                 {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
-                  <button className="btn-sm" onClick={() => b.mechanic_ids ? setEditing(b) : setMsg('Apply Supabase migration 005 to enable team assignments.')}>
+                  <button className="btn-sm" onClick={() => setEditing(b)}>
                     <i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit' : 'Assign'}
                   </button>}
               </div></td>

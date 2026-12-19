@@ -224,7 +224,6 @@ app.post('/api/bookings/:id/cancel', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
   if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
-  if (!b.mechanic_ids && b.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', b.assigned_mechanic_id));
   if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
   res.json({ message: 'Booking cancelled.' });
 });
@@ -274,7 +273,19 @@ function teamIds(b) {
 async function updateJob(b, fields) {
   let query = db.from('bookings').update(fields).eq('id', b.id).eq('status', b.status);
   if (b.mechanic_ids) query = query.eq('mechanic_ids', `{${b.mechanic_ids.join(',')}}`);
+  else query = b.assigned_mechanic_id == null
+    ? query.is('assigned_mechanic_id', null)
+    : query.eq('assigned_mechanic_id', b.assigned_mechanic_id);
   const result = await query.select('id');
+  // Before migration 005, release the old mechanic only after the booking
+  // changes. If another request won, undo our reservation instead.
+  if (!b.mechanic_ids && 'assigned_mechanic_id' in fields && fields.assigned_mechanic_id !== b.assigned_mechanic_id) {
+    const release = result.data?.length ? b.assigned_mechanic_id : fields.assigned_mechanic_id;
+    if (release) {
+      const inUse = must(await db.from('bookings').select('id').eq('assigned_mechanic_id', release).limit(1));
+      if (!inUse.length) must(await db.from('mechanics').update({ is_available: true }).eq('id', release));
+    }
+  }
   if (result.error?.code === 'P0001') fail(409, result.error.message);
   return must(result);
 }
@@ -285,13 +296,23 @@ app.get('/api/admin/team', admin, async (req, res) =>
 app.patch('/api/admin/bookings/:id/mechanics', admin, async (req, res) => {
   const b = await getBooking(req.params.id);
   const ids = req.body?.ids;
-  if (!b.mechanic_ids) fail(409, 'Apply database migration 005 to enable team assignments.');
   if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length)
     fail(400, 'Invalid mechanic selection.');
   if (!['Booked', ...NEEDS_MECHANIC].includes(b.status)) fail(409, 'This job is closed for assignment.');
-  if (JSON.stringify(req.body.previous) !== JSON.stringify(b.mechanic_ids) ||
-      !(await updateJob(b, { mechanic_ids: ids })).length)
-    fail(409, 'This job changed. Review the team and try again.');
+  const stale = 'This job changed. Reopen it and try again.';
+  if (JSON.stringify(req.body.previous) !== JSON.stringify(teamIds(b))) fail(409, stale);
+  let fields = { mechanic_ids: ids };
+  if (!b.mechanic_ids) {
+    if (ids.length > 1) fail(409, 'This location currently supports one mechanic per job.');
+    const next = ids[0] ?? null;
+    if (next && next !== b.assigned_mechanic_id) {
+      const claimed = must(await db.from('mechanics').update({ is_available: false })
+        .eq('id', next).eq('is_available', true).select('id'));
+      if (!claimed.length) fail(409, 'This mechanic is no longer available.');
+    }
+    fields = { assigned_mechanic_id: next };
+  }
+  if (!(await updateJob(b, fields)).length) fail(409, stale);
   res.json({ message: 'Mechanics updated.' });
 });
 
@@ -315,14 +336,12 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
     update.assigned_mechanic_id = m.id;
     message += ` Assigned to mechanic: ${m.name}.`;
   } else if (!b.mechanic_ids && !NEEDS_MECHANIC.includes(status) && b.assigned_mechanic_id) {
-    must(await db.from('mechanics').update({ is_available: true }).eq('id', b.assigned_mechanic_id));
     update.assigned_mechanic_id = null;
     message += ' Mechanic is now available.';
   }
   // Conditional on the status we read, so two simultaneous changes can't both send emails.
   const changed = await updateJob(b, update);
   if (!changed.length) {
-    if (update.assigned_mechanic_id) must(await db.from('mechanics').update({ is_available: true }).eq('id', update.assigned_mechanic_id));
     fail(409, 'Someone else just changed this job. Refresh and try again.');
   }
 

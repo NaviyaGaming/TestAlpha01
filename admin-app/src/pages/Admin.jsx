@@ -206,7 +206,8 @@ export function JobCards() {
                 {b.vehicles && <details className="small"><summary>{b.vehicles.plate_no || 'Details'}</summary>
                   {[b.vehicles.vin, b.vehicles.fuel, b.vehicles.transmission, b.vehicles.color, b.vehicles.notes].filter(Boolean).join(' · ')}
                 </details>}</td>
-              <td>{b.service_name}<div className="mono small">{money(b.price)}</div></td>
+              <td>{b.items.map((item, i) => <div key={i}>{item.service_name}{b.items.length > 1 && <span className="muted small"> · {money(item.price)}</span>}</div>)}
+                <div className="mono small">{money(b.price)}</div></td>
               <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
               <td><div className="job-team">
                 {b.team.map((name, i) => <span className="badge badge-info" key={i}>{name}</span>)}
@@ -247,11 +248,33 @@ export function AdminServices() {
   const load = () => api('/admin/services').then(setList).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, []);
 
-  async function add(e) {
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const editor = useRef(null);
+
+  function openEditor(service) {
+    setEditing(service);
+    editor.current.open = true;
+    editor.current.scrollIntoView({ block: 'center' });
+  }
+  function closeEditor() {
+    setEditing(null);
+    editor.current.open = false;
+  }
+  async function save(e) {
     e.preventDefault();
-    const form = e.target;
-    try { await api('/admin/services', { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.reset(); setMsg('Service added.'); load(); }
-    catch (err) { setMsg(err.message); }
+    const form = e.currentTarget;
+    setSaving(true);
+    try {
+      await api(editing ? `/admin/services/${editing.id}` : '/admin/services', {
+        method: editing ? 'PATCH' : 'POST', body: Object.fromEntries(new FormData(form)),
+      });
+      form.reset();
+      setMsg(editing ? 'Service updated.' : 'Service added.');
+      closeEditor();
+      load();
+    } catch (err) { setMsg(err.message); }
+    finally { setSaving(false); }
   }
   async function remove(s) {
     if (!confirm(`Delete "${s.service_name}"? Existing bookings keep their price.`)) return;
@@ -261,15 +284,20 @@ export function AdminServices() {
   return <>
     {toast}
     <h1>Service Packages & Pricing</h1>
-    <details className="new-service"><summary className="btn">+ Add service</summary>
-    <form className="card form-grid" onSubmit={add}>
-      <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span><input name="model" placeholder="e.g., Corolla" /></label>
-      <label>Service Name<input name="service_name" required placeholder="e.g., AC Service" /></label>
-      <label>Price (Rs.)<input name="price" required inputMode="decimal" placeholder="e.g., 7500" /></label>
-      <label>Est. Time<input name="est_time" required placeholder="e.g., 2 Hours" /></label>
-      <label className="span2">Description<input name="description" placeholder="Brief description of service" /></label>
-      <button className="btn"><i className="fa-solid fa-plus" /> Add</button>
-    </form>
+    <details ref={editor} className="new-service" onToggle={e => { if (!e.currentTarget.open) setEditing(null); }}>
+      <summary className="btn">{editing ? 'Edit service' : '+ Add service'}</summary>
+      <form key={editing?.id || 'new'} className="card form-grid" onSubmit={save}>
+        <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span>
+          <input name="model" maxLength={60} defaultValue={editing?.model || ''} placeholder="e.g., Corolla" /></label>
+        <label>Service Name<input name="service_name" required maxLength={100} defaultValue={editing?.service_name} placeholder="e.g., AC Service" /></label>
+        <label>Price (Rs.)<input name="price" type="number" min="0.01" step="0.01" required defaultValue={editing?.price} placeholder="e.g., 7500" /></label>
+        <label>Est. Time<input name="est_time" required maxLength={40} defaultValue={editing?.est_time} placeholder="e.g., 2 Hours" /></label>
+        <label className="span2">Description<input name="description" maxLength={300} defaultValue={editing?.description || ''} placeholder="Brief description of service" /></label>
+        <div className="row">
+          <button className="btn" disabled={saving}>{editing ? 'Save changes' : 'Add service'}</button>
+          <button type="button" className="btn btn-outline" disabled={saving} onClick={closeEditor}>Cancel</button>
+        </div>
+      </form>
     </details>
     <div className="toolbar">
       <input type="search" className="grow" aria-label="Search services" placeholder="Search services, models or categories" value={search} onChange={e => setSearch(e.target.value)} />
@@ -291,7 +319,8 @@ export function AdminServices() {
           <tr key={s.id}>
             <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}<div className="muted small">{s.category}</div></td>
             <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
-            <td><button className="btn-sm danger icon-only" onClick={() => remove(s)} title="Delete service" aria-label="Delete service"><i className="fa-solid fa-trash" /></button></td>
+            <td><div className="row"><button className="btn-sm" disabled={saving} onClick={() => openEditor(s)}><i className="fa-solid fa-pen" /> Edit</button>
+              <button className="btn-sm danger icon-only" onClick={() => remove(s)} title="Delete service" aria-label="Delete service"><i className="fa-solid fa-trash" /></button></div></td>
           </tr>
         ))}</tbody>
       </table>

@@ -29,5 +29,5 @@ Owners: **T** = Thenura, **N** = Navindu. Swap freely — just put your initial 
 ## Nice to have (only if time)
 
 - [ ] Bundle is >500 kB (build warning): lazy-load the admin chart page.
-- [ ] Customer can reschedule instead of cancel + rebook.
+- [x] Customer can reschedule a Booked appointment instead of cancelling and rebooking.
 - [ ] Screenshots + demo accounts in README.

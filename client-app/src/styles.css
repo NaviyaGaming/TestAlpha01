@@ -254,3 +254,9 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
   .service-line .summary { gap: 12px; overflow-wrap: anywhere; }
   .service-line .summary .btn { white-space: normal; width: 100%; }
 }
+
+.service-cart { position: sticky; bottom: 12px; z-index: 5; margin: 16px 0; border-color: var(--primary); padding: 16px; box-shadow: 0 4px 24px #0f172a26; max-height: 45vh; overflow: auto; }
+.cart-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; max-height: 90px; overflow: auto; }
+.cart-items button { white-space: normal; text-align: left; }
+.summary-item { gap: 12px; overflow-wrap: anywhere; }
+.summary-item .mono { white-space: nowrap; }

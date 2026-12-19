@@ -1,3 +1,4 @@
+import { bookingItems } from './booking-items.js';
 // Invoice PDF + outgoing email.
 import PDFDocument from 'pdfkit';
 import nodemailer from 'nodemailer';
@@ -29,29 +30,42 @@ export function invoicePdf(b, customer) {
     doc.font('Helvetica').text(customer.email).text(customer.phone || '');
     doc.text(fmtDate(b.booking_date + 'T00:00:00'), 350, 140).text(b.booking_time, 350);
 
-    // Line item table
-    const y = 215, cols = [50, 230, 390, 445];
-    doc.rect(50, y, 495, 24).fill('#F8FAFC');
-    doc.fillColor(MUTED).fontSize(9);
-    ['SERVICE DESCRIPTION', 'VEHICLE', 'EST. TIME'].forEach((h, i) => doc.text(h, cols[i] + 6, y + 8));
-    doc.text('AMOUNT', cols[3], y + 8, { width: 94, align: 'right' });
-    doc.fillColor(DARK).fontSize(11);
-    doc.font('Helvetica-Bold').text(b.service_name, cols[0] + 6, y + 36, { width: 170 });
-    doc.font('Helvetica')
-      .text(b.vehicle_details, cols[1] + 6, y + 36, { width: 150 })
-      .text(b.est_time || '-', cols[2] + 6, y + 36, { width: 60 })
-      .text(money(b.price), cols[3], y + 36, { width: 94, align: 'right' });
-    const bottom = y + 36 + Math.max(34, doc.heightOfString(b.vehicle_details, { width: 150 }) + 10);
-    doc.moveTo(50, bottom).lineTo(545, bottom).strokeColor('#E2E8F0').lineWidth(1).stroke();
+    doc.font('Helvetica').fontSize(10).text('Vehicle: ' + b.vehicle_details, 50, 200, { width: 495 });
+    let bottom = doc.y + 14;
+    function tableHeader() {
+      doc.rect(50, bottom, 495, 24).fill('#F8FAFC');
+      doc.fillColor(MUTED).fontSize(9)
+        .text('SERVICE', 56, bottom + 8, { width: 240 })
+        .text('EST. TIME', 305, bottom + 8, { width: 95 })
+        .text('AMOUNT', 405, bottom + 8, { width: 134, align: 'right' });
+      doc.fillColor(DARK).fontSize(11);
+      bottom += 24;
+    }
+    tableHeader();
+    for (const item of bookingItems(b)) {
+      const time = item.est_time || '-';
+      const height = 16 + Math.max(doc.heightOfString(item.service_name, { width: 240 }),
+        doc.heightOfString(time, { width: 95 }));
+      if (bottom + height > 680) {
+        doc.addPage();
+        bottom = 50;
+        tableHeader();
+      }
+      doc.text(item.service_name, 56, bottom + 8, { width: 240 })
+        .text(time, 305, bottom + 8, { width: 95 })
+        .text(money(item.price), 405, bottom + 8, { width: 134, align: 'right' });
+      bottom += height;
+      doc.moveTo(50, bottom).lineTo(545, bottom).strokeColor('#E2E8F0').lineWidth(1).stroke();
+    }
 
     // Totals
     const row = (label, value, ty, bold) => {
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 14 : 11).fillColor(DARK).text(label, 330, ty);
-      doc.fillColor(bold ? BLUE : DARK).text(value, 400, ty, { width: 145, align: 'right' });
+      doc.fillColor(bold ? BLUE : DARK).text(value, 385, ty, { width: 160, align: 'right' });
     };
     row('Subtotal', money(b.price), bottom + 20);
     row('Tax (0%)', money(0), bottom + 40);
-    doc.moveTo(330, bottom + 62).lineTo(545, bottom + 62).strokeColor(DARK).lineWidth(1.5).stroke();
+    doc.moveTo(290, bottom + 62).lineTo(545, bottom + 62).strokeColor(DARK).lineWidth(1.5).stroke();
     row(b.paid_at ? 'Total Paid' : 'Total Due', money(b.price), bottom + 72, true);
 
     doc.fillColor(MUTED).font('Helvetica').fontSize(9)

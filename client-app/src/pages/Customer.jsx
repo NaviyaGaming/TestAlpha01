@@ -58,12 +58,17 @@ function VehicleFields({ value: v, change }) {
   </>;
 }
 
+const totalPrice = items => items.reduce((sum, s) => sum + Math.round(s.price * 100), 0) / 100;
+
 export function Services() {
   const nav = useNavigate();
   const saved = useLocation().state?.vehicle; // came from "Book Service" on a My Garage card
   const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : BLANK);
   const [services, setServices] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const chosen = id => selected.some(s => s.id === id);
+  const toggle = item => setSelected(prev => prev.some(s => s.id === item.id)
+    ? prev.filter(s => s.id !== item.id) : [...prev, item]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const requestId = useRef(0);
@@ -84,7 +89,7 @@ export function Services() {
     requestId.current++;
     setLoading(false);
     setQuery(''); setCategory('');
-    setServices(null); setSelected(null);
+    setServices(null); setSelected([]);
     if (saved) nav('.', { replace: true, state: null }); // changing the vehicle drops the saved link
   };
   async function find(fuel = v.fuel) {
@@ -98,10 +103,10 @@ export function Services() {
       const rows = await api('/services?' + params);
       if (id !== requestId.current) return;
       setServices(rows);
-      setSelected(prev => rows.find(s => s.id === prev?.id) || null);
+      setSelected(prev => prev.map(item => rows.find(s => s.id === item.id)).filter(Boolean));
       setCategory(prev => rows.some(s => s.category === prev) ? prev : '');
     } catch (e) {
-      if (id === requestId.current) { setServices(null); setSelected(null); setError(e.message); }
+      if (id === requestId.current) { setServices(null); setSelected([]); setError(e.message); }
     } finally {
       if (id === requestId.current) setLoading(false);
     }
@@ -141,7 +146,7 @@ export function Services() {
         {!matches.length && <p className="card muted">No services found. Try another search or category.</p>}
         <ul className="service-list">
           {matches.map(s => (
-            <li key={s.id} className={'card service-line' + (selected?.id === s.id ? ' selected' : '')}>
+            <li key={s.id} className={'card service-line' + (chosen(s.id) ? ' selected' : '')}>
               <div className="service-info">
                 <div>
                   <span className="muted small">{s.category}{s.model && ' · ' + s.model}</span>
@@ -150,24 +155,28 @@ export function Services() {
                 </div>
                 <span className="muted small"><i className="fa-regular fa-clock" /> {s.est_time}</span>
                 <span className="price">{money(s.price)}</span>
-                <button className="btn btn-outline" aria-pressed={selected?.id === s.id}
-                  onClick={() => setSelected(s)}>{selected?.id === s.id ? 'Selected' : 'Select Service'}</button>
+                <button className="btn btn-outline" aria-pressed={chosen(s.id)}
+                  onClick={() => toggle(s)}>{chosen(s.id) ? 'Remove' : 'Add service'}</button>
               </div>
-              {selected?.id === s.id && (
-                <div className="summary">
-                  <div><span className="muted">Vehicle</span><strong>{vehicle}</strong></div>
-                  <div><span className="muted">Service</span><strong>{selected.service_name}</strong></div>
-                  <div><span className="muted">Est. Time</span><strong>{selected.est_time}</strong></div>
-                  <div><span className="muted">Price</span><strong className="mono">{money(selected.price)}</strong></div>
-                  {!ready && <span className="small" role="status">Check the number plate, fuel type and mileage above.</span>}
-                  <button disabled={!ready} className="btn btn-lg" onClick={() => nav('/book', { state: { vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, service: selected } })}>
-                    Choose Date & Time <i className="fa-solid fa-arrow-right" />
-                  </button>
-                </div>
-              )}
             </li>
           ))}
         </ul>
+        {selected.length > 0 && <aside className="card service-cart">
+          <div className="row between">
+            <strong aria-live="polite">{selected.length} selected · {money(totalPrice(selected))}</strong>
+            <button className="btn-sm" onClick={() => setSelected([])}>Clear all</button>
+          </div>
+          <div className="cart-items">
+            {selected.map(item => <button key={item.id} className="btn-sm" onClick={() => toggle(item)}
+              aria-label={'Remove ' + item.service_name}>{item.service_name} · {money(item.price)} ×</button>)}
+          </div>
+          <div className="row between">
+            <span className="small">{ready ? vehicle : 'Check the number plate, fuel type and mileage above.'}</span>
+            <button disabled={!ready || loading} className="btn" onClick={() => nav('/book', { state: {
+              vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, services: selected,
+            } })}>Choose Date &amp; Time <i className="fa-solid fa-arrow-right" /></button>
+          </div>
+        </aside>}
       </section>}
     </Page>
   );
@@ -268,6 +277,8 @@ const to24 = slot => { const [, h, m, ap] = /^(\d{2}):(\d{2}) (AM|PM)/.exec(slot
 
 export function Book() {
   const order = useLocation().state;
+  const original = order?.reschedule;
+  const items = original?.items || order?.services || (order?.service ? [order.service] : []);
   const [month, setMonth] = useState(localDate().slice(0, 7));
   const [avail, setAvail] = useState({ taken: {}, blocked: [] });
   const [date, setDate] = useState(null);
@@ -278,7 +289,7 @@ export function Book() {
 
   const load = () => api('/availability?month=' + month).then(setAvail).catch(e => setError(e.message));
   useEffect(() => { load(); }, [month]);
-  if (!order) return <Navigate to="/services" replace />;
+  if (!items.length) return <Navigate to="/services" replace />;
 
   const today = localDate();
   const blocked = Object.fromEntries(avail.blocked.map(b => [b.date, b.reason]));
@@ -294,7 +305,17 @@ export function Book() {
   async function confirm() {
     setBusy(true); setError('');
     try {
-      setBooked(await api('/bookings', { method: 'POST', body: { service_id: order.service.id, vehicle: order.vehicle, vehicle_id: order.vehicle_id, mileage: order.mileage, date, time } }));
+      if (original) {
+        setBooked(await api(`/bookings/${original.id}/reschedule`, { method: 'PATCH', body: {
+          date, time, previousDate: original.booking_date, previousTime: original.booking_time,
+        } }));
+      } else {
+        setBooked(await api('/bookings', { method: 'POST', body: {
+          service_ids: items.map(s => s.id),
+          quoted: items.map(({ service_name, price, est_time }) => ({ service_name, price, est_time })),
+          vehicle: order.vehicle, vehicle_id: order.vehicle_id, mileage: order.mileage, date, time,
+        } }));
+      }
     } catch (e) { setError(e.message); setTime(null); load(); }
     setBusy(false);
   }
@@ -303,9 +324,10 @@ export function Book() {
     <Page>
       <div className="card center-card">
         <div className="icon-circle success"><i className="fa-solid fa-check" /></div>
-        <h1>Booking Confirmed!</h1>
+        <h1>{original ? 'Appointment rescheduled' : 'Booking confirmed'}</h1>
         <p className="muted">#INV-{booked.id} · {fmtDate(booked.booking_date)} · {booked.booking_time}</p>
-        <p>Payment of <strong>{money(booked.price)}</strong> is collected at the service center.</p>
+        <p>{booked.service_name}</p>
+        <p>{booked.paid_at ? 'Paid' : 'Due at the service center'} · <strong>{money(booked.price)}</strong></p>
         <div className="row center">
           <button className="btn" onClick={() => invoice(booked.id)}><i className="fa-solid fa-file-pdf" /> Download Invoice</button>
           <Link to="/history" className="btn btn-outline">View My Bookings</Link>
@@ -317,12 +339,16 @@ export function Book() {
   return (
     <Page>
       <div className="book-layout">
-        <MonthCalendar month={month} setMonth={setMonth} dayProps={dayProps} />
+        <MonthCalendar month={month} setMonth={m => { setMonth(m); setDate(null); setTime(null); }} dayProps={dayProps} />
         <div className="card">
-          <h3>Booking Summary</h3>
-          <div className="summary-item"><span>Vehicle</span><strong>{order.vehicle}</strong></div>
-          <div className="summary-item"><span>Service</span><strong>{order.service.service_name}</strong></div>
-          <div className="summary-item"><span>Price</span><strong className="mono">{money(order.service.price)}</strong></div>
+          <h3>{original ? 'Reschedule #INV-' + original.id : 'Booking Summary'}</h3>
+          {original && <p className="muted">Current appointment · {fmtDate(original.booking_date)} · {original.booking_time}</p>}
+          <div className="summary-item"><span>Vehicle</span><strong>{original?.vehicle_details || order.vehicle}</strong></div>
+          {items.map((item, i) => <div className="summary-item" key={i}>
+            <span>{item.service_name}<small className="muted"> · {item.est_time}</small></span>
+            <strong className="mono">{money(item.price)}</strong>
+          </div>)}
+          <div className="summary-item"><strong>Total</strong><strong className="mono">{money(totalPrice(items))}</strong></div>
           <h3>Select Time Slot {date && <small className="muted">for {fmtDate(date)}</small>}</h3>
           {!date && <p className="muted small">Pick a date on the calendar first. Sundays and holidays are closed.</p>}
           <div className="time-slots">
@@ -333,8 +359,8 @@ export function Book() {
             })}
           </div>
           {error && <p className="alert">{error}</p>}
-          <button className="btn btn-lg full" disabled={!date || !time || busy} onClick={confirm}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Booking...</> : <><i className="fa-solid fa-calendar-check" /> Confirm Booking</>}</button>
-          <p className="muted small center">No online payment — pay at the counter when you collect your vehicle.</p>
+          <button className="btn btn-lg full" disabled={!date || !time || busy} onClick={confirm}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Saving...</> : <><i className="fa-solid fa-calendar-check" /> {original ? 'Confirm new appointment' : 'Confirm Booking'}</>}</button>
+          {original ? <Link to="/history">Back to my bookings</Link> : <Link to="/services">Back to services</Link>}
         </div>
       </div>
     </Page>
@@ -393,12 +419,13 @@ export function History() {
                 <tr key={b.id}>
                   <td className="mono">#INV-{b.id}</td>
                   <td>{b.vehicle_details}<div className="muted small">Booked {fmtDate(b.created_at)}</div></td>
-                  <td>{b.service_name}</td>
+                  <td>{b.items.map((item, i) => <div key={i}>{item.service_name}</div>)}</td>
                   <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
                   <td className="mono">{money(b.price)}<div className={'small ' + (b.paid_at ? 'success' : 'muted')}>{b.paid_at ? 'Paid' : 'Unpaid'}</div></td>
                   <td>{['Booked', 'Completed', 'Cancelled'].includes(b.status) ? <StatusBadge status={b.status} /> : <Tracker status={b.status} />}</td>
                   <td className="actions">
                     {b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => invoice(b.id)} title="Download invoice"><i className="fa-solid fa-file-pdf" /> Invoice</button>}
+                    {b.status === 'Booked' && <Link className="btn-sm" to="/book" state={{ reschedule: b }}><i className="fa-solid fa-calendar-days" /> Reschedule</Link>}
                     {['Booked', 'Vehicle Received'].includes(b.status) && <button className="btn-sm danger" onClick={() => cancel(b.id)}><i className="fa-solid fa-xmark" /> Cancel</button>}
                     {b.status === 'Completed' && !rated(b) && <Link className="btn-sm" to={`/rate/${b.id}`}><i className="fa-solid fa-star" /> Rate</Link>}
                   </td>

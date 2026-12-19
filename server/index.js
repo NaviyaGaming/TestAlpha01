@@ -1,3 +1,4 @@
+import { quote, bookingItems, presentBooking } from './booking-items.js';
 import { servicesFor, describeService } from './catalogue.js';
 import express from 'express';
 import { randomBytes } from 'node:crypto';
@@ -147,24 +148,59 @@ app.get('/api/availability', auth, async (req, res) => {
 
 // ---------- customer bookings ----------
 app.get('/api/me/bookings', auth, async (req, res) => {
-  res.json(must(await db.from('bookings').select('*, ratings(id)').eq('user_id', req.user.id).order('created_at', { ascending: false })));
+  res.json(must(await db.from('bookings').select('*, ratings(id)').eq('user_id', req.user.id).order('created_at', { ascending: false })).map(presentBooking));
+});
+
+function validateSlot(date, time) {
+  if (typeof date !== 'string') fail(400, 'Invalid date.');
+  if (!SLOTS.includes(time)) fail(400, 'Please pick a valid time slot.');
+  const dErr = dateError(String(date));
+  if (dErr) fail(400, dErr);
+  if (slotStarted(date, time)) fail(400, 'That time slot has already started. Please pick a later one.');
+}
+
+app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
+  const b = await getBooking(req.params.id);
+  if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
+  if (b.status !== 'Booked') fail(409, 'Only booked appointments can be rescheduled.');
+  const { date, time, previousDate, previousTime } = req.body;
+  validateSlot(date, time);
+  if (date === b.booking_date && time === b.booking_time) fail(400, 'Choose a different slot.');
+  if (previousDate !== b.booking_date || previousTime !== b.booking_time)
+    fail(409, 'Appointment changed. Reopen it from your history.');
+  const blocked = must(await db.from('blocked_dates').select('id').eq('date', date));
+  if (blocked.length) fail(400, 'The service center is closed that day.');
+  const result = await db.from('bookings').update({ booking_date: date, booking_time: time })
+    .eq('id', b.id).eq('user_id', req.user.id).eq('status', 'Booked')
+    .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select().maybeSingle();
+  if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
+  const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
+  res.json(presentBooking(updated));
 });
 
 app.post('/api/bookings', auth, async (req, res) => {
   const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
   const vehicleDetails = clean(vehicle, 200) || fail(400, 'Vehicle details are required.');
-  if (!SLOTS.includes(time)) fail(400, 'Please pick a valid time slot.');
-  const dErr = dateError(String(date));
-  if (dErr) fail(400, dErr);
-  if (slotStarted(date, time)) fail(400, 'That time slot has already started. Please pick a later one.');
-  const [savedRow, blockedRows, pkg] = (await Promise.all([
+  validateSlot(date, time);
+  const ids = req.body.service_ids ?? [service_id];
+  if (!Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0) ||
+      new Set(ids).size !== ids.length) fail(400, 'Select one or more distinct services.');
+  const [savedRow, blockedRows, packages] = (await Promise.all([
     vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', req.user.id).maybeSingle() : { data: null },
     db.from('blocked_dates').select('id').eq('date', date),
-    db.from('service_packages').select('*').eq('id', service_id).maybeSingle(),
+    db.from('service_packages').select('*').in('id', ids),
   ])).map(must);
   const saved = vehicle_id ? savedRow || fail(400, 'Unknown vehicle.') : null;
   if (blockedRows.length) fail(400, 'The service center is closed that day.');
-  if (!pkg) fail(400, 'Unknown service.');
+  if (packages.length !== ids.length) fail(409, 'Service unavailable. Please select services again.');
+  const byId = new Map(packages.map(s => [s.id, s]));
+  const items = ids.map(id => byId.get(id));
+  if (req.body.service_ids && items.some((s, i) => {
+    const shown = req.body.quoted?.[i];
+    return shown?.price !== s.price || shown?.service_name !== s.service_name || shown?.est_time !== s.est_time;
+  })) fail(409, 'A service changed. Please review the latest prices and select again.');
+  const pkg = quote(items);
+  if (pkg.price >= 1e10) fail(400, 'Booking total exceeds the maximum amount.');
 
   const { data, error } = await db.from('bookings').insert({
     user_id: req.user.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
@@ -181,7 +217,7 @@ app.post('/api/bookings', auth, async (req, res) => {
     <strong>Amount:</strong> ${money(pkg.price)} (payable at the service center)</p>
     <p>You can download your invoice anytime from <a href="${APP_URL}/history">My Service History</a>.</p>
     <p>Best Regards,<br>TorquePoint Team</p>`);
-  res.status(201).json(data);
+  res.status(201).json(presentBooking(data));
 });
 
 app.post('/api/bookings/:id/cancel', auth, async (req, res) => {
@@ -319,7 +355,7 @@ app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
     .in('status', ['Booked', ...NEEDS_MECHANIC]).order('created_at');
   const result = await jobs().contains('mechanic_ids', [id]);
   // Existing databases can still serve individual jobs before migration 005.
-  res.json(must(result.error?.code === '42703' ? await jobs().eq('assigned_mechanic_id', id) : result));
+  res.json(must(result.error?.code === '42703' ? await jobs().eq('assigned_mechanic_id', id) : result).map(presentBooking));
 });
 
 // ---------- admin ----------
@@ -343,7 +379,7 @@ async function adminBookings({ search = '', status = '' }) {
   const names = new Map(must(await db.from('mechanics').select('id,name')).map(m => [m.id, m.name]));
   for (const b of all) b.team = teamIds(b).map(id => names.get(id)).filter(Boolean);
   const s = String(search).toLowerCase();
-  return all.filter(b =>
+  return all.map(presentBooking).filter(b =>
     (status ? b.status === status : b.status !== 'Cancelled') &&
     (!s || [b.profiles?.email, b.vehicle_details, b.vehicles?.plate_no, b.service_name, `inv-${b.id}`, String(b.id)].some(x => x?.toLowerCase().includes(s))));
 }
@@ -360,14 +396,14 @@ app.get('/api/admin/export.csv', admin, async (req, res) => {
 
 app.get('/api/admin/dashboard', admin, async (req, res) => {
   const [all, mechanics, ratings] = (await Promise.all([
-    db.from('bookings').select('service_name, price, status, paid_at').neq('status', 'Cancelled'),
+    db.from('bookings').select('service_name, est_time, price, status, paid_at').neq('status', 'Cancelled'),
     db.from('mechanics').select('*').order('id'),
     db.from('ratings').select('rating, review, created_at, bookings(vehicle_details, service_name), profiles(name)')
       .order('created_at', { ascending: false }).limit(6),
   ])).map(must);
   const days = [...Array(7)].map((_, i) => new Date(Date.now() - (6 - i) * 864e5).toLocaleDateString('en-CA'));
   const revenue = Object.fromEntries(days.map(d => [d, 0]));
-  const popular = {};
+  const popular = Object.create(null);
   let totalRevenue = 0, unpaid = 0;
   for (const b of all) {
     if (b.paid_at) {
@@ -375,7 +411,7 @@ app.get('/api/admin/dashboard', admin, async (req, res) => {
       const d = new Date(b.paid_at).toLocaleDateString('en-CA');
       if (d in revenue) revenue[d] += Number(b.price);
     } else unpaid++;
-    popular[b.service_name] = (popular[b.service_name] || 0) + 1;
+    for (const item of bookingItems(b)) popular[item.service_name] = (popular[item.service_name] || 0) + 1;
   }
   res.json({
     totalBookings: all.length, totalRevenue, unpaid, revenue, popular,
@@ -386,15 +422,28 @@ app.get('/api/admin/dashboard', admin, async (req, res) => {
 app.get('/api/admin/services', admin, async (req, res) =>
   res.json(must(await db.from('service_packages').select('*').order('model', { nullsFirst: true }).order('id')).map(describeService)));
 
-app.post('/api/admin/services', admin, async (req, res) => {
-  const price = Number(String(req.body.price).replace(/[^0-9.]/g, ''));
-  const row = {
-    model: clean(req.body.model, 60) || null,
-    service_name: clean(req.body.service_name, 100) || fail(400, 'Service name is required.'),
-    description: clean(req.body.description, 300),
-    price: price > 0 ? price : fail(400, 'Enter a valid price.'),
-    est_time: clean(req.body.est_time, 40) || fail(400, 'Estimated time is required.'),
+function packageFields(body) {
+  const raw = String(body.price ?? '').trim();
+  if (String(body.est_time).startsWith('items:v1:')) fail(400, 'Enter a duration.');
+  if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)) fail(400, 'Enter a positive price with up to two decimals.');
+  const price = Number(raw);
+  return {
+    model: clean(body.model, 60) || null,
+    service_name: clean(body.service_name, 100) || fail(400, 'Service name is required.'),
+    description: clean(body.description, 300),
+    price: price > 0 && price < 1e10 ? price : fail(400, 'Enter a valid price.'),
+    est_time: clean(body.est_time, 40) || fail(400, 'Estimated time is required.'),
   };
+}
+
+app.patch('/api/admin/services/:id', admin, async (req, res) => {
+  const updated = must(await db.from('service_packages').update(packageFields(req.body))
+    .eq('id', req.params.id).select().maybeSingle());
+  res.json(updated || fail(404, 'Service no longer exists.'));
+});
+
+app.post('/api/admin/services', admin, async (req, res) => {
+  const row = packageFields(req.body);
   res.status(201).json(must(await db.from('service_packages').insert(row).select().single()));
 });
 

@@ -73,3 +73,10 @@ Use **Assign** or **Edit** to reserve one or more mechanics immediately, includi
 After the base schema, run `node --env-file=server/.env server/import-services.js` from the repository root to preview the extra packages. Add `--apply` to insert missing general services with sample rupee prices. This skips existing names and restores deleted starter services if run again. Review prices in Staff > Services. No schema changes are needed.
 
 The customer list combines general services with matching model packages. Model prices take precedence. Category and vehicle filters for starter services are keyed by name in `server/catalogue.js`. Custom services appear under Other services.
+
+## Editing, booking and rescheduling
+
+- In Staff > Services, choose Edit to change the model, name, price, estimated time or description. Renaming a starter service changes its name-based category and vehicle filters.
+- Customers can combine services in one booking. The API checks the displayed prices, names and estimates against current packages before saving. Each booking uses one appointment slot and one shared job status.
+- In My Service History, Reschedule is available only for Booked appointments. The API checks the owner, current status and previous slot during the update. Moving the appointment preserves its invoice number and line prices.
+- Existing bookings need no migration. For multiple services, the bookings.est_time text field holds a versioned snapshot of line items. Use bookingItems() for raw database rows and presentBooking() for API responses. Single-service estimates remain plain text.

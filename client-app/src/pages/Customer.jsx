@@ -6,7 +6,7 @@ import { vehicleTypes, makesFor, modelsFor } from '../vehicles';
 import { SLOTS, STATUSES, money, fmtDate, localDate, initials } from '../lib';
 import { Header, ChatWidget, MonthCalendar, usePoll } from '../components';
 
-const Page = ({ children }) => <><Header /><main className="container">{children}</main><ChatWidget /></>;
+const Page = ({ children, className = '' }) => <><Header /><main className={`container ${className}`}>{children}</main><ChatWidget /></>;
 // ratings.booking_id is unique, so Supabase embeds the rating as an object (or null).
 const rated = b => Boolean(Array.isArray(b.ratings) ? b.ratings.length : b.ratings);
 const invoice = id => download(`/bookings/${id}/invoice`, `TorquePoint-Invoice-${id}.pdf`);
@@ -16,7 +16,7 @@ const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Plug-in hybrid', 'Electric', 'LPG'
 function VehicleFields({ value: v, change }) {
   const custom = v.type && !vehicleTypes.includes(v.type);
   return <>
-    <div className="filter-box">
+    <div className={'filter-box vehicle-fields' + (custom || v.type === 'Other' ? ' custom-type' : '')}>
       <label>Vehicle type
         <select required value={custom ? 'Other' : v.type} onChange={e => change('type', e.target.value)}>
           <option value="">Select type</option>
@@ -125,13 +125,13 @@ export function Services() {
   const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, v.type === 'suv' ? 'SUV' : v.type, v.plate_no.trim(), v.fuel, v.color?.trim()].filter(Boolean).join(' · ');
   const ready = v.plate_no.trim() && v.fuel && (!v.mileage || (+v.mileage >= 0 && Number.isInteger(+v.mileage)));
   return (
-    <Page>
+    <Page className="booking-page">
       <section className="hero">
         <div className="small-title">TorquePoint</div>
         <h1>Book a <span>Service.</span></h1>
         <p className="muted">Select your vehicle to see available services and prices.</p>
       </section>
-      <div className="card stack">
+      <div className="card stack booking-form">
         <VehicleFields value={v} change={set} />
         <div className="row between">
           <span className="small muted">Enter the number plate and fuel type before choosing a date.</span>
@@ -170,14 +170,14 @@ export function Services() {
           ))}
         </ul>
         {selected.length > 0 && <aside className="card service-cart">
-          <div className="row between">
-            <strong aria-live="polite">{selected.length} selected · {money(totalPrice(selected))}</strong>
-            <button className="btn-sm" onClick={() => setSelected([])}>Clear all</button>
-          </div>
-          <div className="cart-items">
-            {selected.map(item => <button key={item.id} className="btn-sm" onClick={() => toggle(item)}
-              aria-label={'Remove ' + item.service_name}>{item.service_name} · {money(item.price)} ×</button>)}
-          </div>
+          <details className="cart-review">
+            <summary><strong aria-live="polite">{selected.length} selected · {money(totalPrice(selected))}</strong></summary>
+            <div className="cart-items">
+              <button className="btn-sm" onClick={() => setSelected([])}>Clear all</button>
+              {selected.map(item => <button key={item.id} className="btn-sm" onClick={() => toggle(item)}
+                aria-label={'Remove ' + item.service_name}>{item.service_name} · {money(item.price)} ×</button>)}
+            </div>
+          </details>
           <div className="row between">
             <span className="small">{ready ? vehicle : 'Check the number plate, fuel type and mileage above.'}</span>
             <button disabled={!ready || loading} className="btn" onClick={() => nav('/book', { state: {

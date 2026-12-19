@@ -245,18 +245,95 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .service-info > span { min-width: 100px; }
 .service-info .price { min-width: 145px; text-align: right; font-size: 16px; }
 .service-info .btn { min-width: 145px; }
-.service-line .summary { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
-@media (max-width: 800px) {
-  .service-tools, .service-info { gap: 12px; flex-wrap: wrap; }
-  .service-tools input, .service-tools select, .service-info .btn { width: 100%; }
-  .service-info > div { flex-basis: 100%; }
-  .service-info .price { margin-left: auto; min-width: 0; }
-  .service-line .summary { gap: 12px; overflow-wrap: anywhere; }
-  .service-line .summary .btn { white-space: normal; width: 100%; }
-}
-
 .service-cart { position: sticky; bottom: 12px; z-index: 5; margin: 16px 0; border-color: var(--primary); padding: 16px; box-shadow: 0 4px 24px #0f172a26; max-height: 45vh; overflow: auto; }
 .cart-items { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; max-height: 90px; overflow: auto; }
 .cart-items button { white-space: normal; text-align: left; }
 .summary-item { gap: 12px; overflow-wrap: anywhere; }
 .summary-item .mono { white-space: nowrap; }
+
+
+/* Book Service: align the top bar with the form and the service list. */
+.booking-page, .top-header:has(+ .booking-page) .header-inner {
+  max-width: 1480px;
+  padding-inline: clamp(16px, 4vw, 64px);
+}
+.booking-page { padding-bottom: 96px; }
+.booking-page .vehicle-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.booking-page .vehicle-fields.custom-type { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.booking-page .registration-fields .filter-box { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.booking-page :is(input, select, .btn) { min-height: 44px; min-width: 0; }
+.booking-page .service-info > div p { max-width: 85ch; }
+.booking-page .service-info > span { overflow-wrap: anywhere; }
+.booking-page .service-cart { bottom: max(12px, env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+.cart-review summary { cursor: pointer; color: var(--primary); padding: 6px 0; }
+.cart-review summary::marker { font-size: 12px; }
+.cart-items button { min-height: 36px; }
+.service-cart .row > span { flex: 1 1 260px; min-width: 0; }
+.top-header:has(+ .booking-page) .user-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
+
+/* Dock chat beside the account on screens with no room outside the list. */
+@media (max-width: 1540px) {
+  .top-header:has(+ .booking-page) .header-inner { padding-right: 76px; }
+  .booking-page ~ .chat-fab { top: 12px; bottom: auto; right: 16px; width: 44px; height: 44px; font-size: 18px; }
+  .booking-page ~ .chat-panel { top: 72px; bottom: auto; right: 16px; max-height: calc(100dvh - 88px); overflow: auto; }
+}
+@media (max-width: 1100px) {
+  .top-header:has(+ .booking-page) .user-name { display: none; }
+  .top-header:has(+ .booking-page) .header-inner { gap: 12px; }
+  .booking-page .vehicle-fields.custom-type { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 960px) {
+  .top-header:has(+ .booking-page) .header-inner { height: auto; flex-wrap: wrap; padding: 10px 16px; gap: 8px; }
+  .top-header:has(+ .booking-page) .user-menu { margin-right: 56px; border: 0; padding: 0; }
+  .top-header:has(+ .booking-page) .nav { order: 3; width: 100%; display: grid; grid-template-columns: 1.2fr 1.1fr 1fr; }
+  .top-header:has(+ .booking-page) .nav a { justify-content: center; padding: 8px 2px; min-height: 42px; transition-property: color, background-color; }
+  .booking-page ~ .chat-fab { top: 9px; }
+  .booking-page .vehicle-fields:where(:not(.custom-type)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .booking-page .vehicle-fields:where(:not(.custom-type)) label { grid-column: span 2; }
+  .booking-page .vehicle-fields:where(:not(.custom-type)) label:where(:nth-last-child(-n+2)) { grid-column: span 3; }
+  .booking-page .service-info { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 16px; }
+  .service-info > div { grid-column: 1 / -1; }
+  .service-info .price, .service-info > span { min-width: 0; }
+  .service-tools { gap: 12px; }
+  .service-tools input { width: min(35vw, 300px); }
+}
+@media (max-width: 700px) {
+  .booking-page { padding: 20px 14px 60px; }
+  .booking-page .hero { margin-bottom: 16px; }
+  .booking-page h1 { font-size: 24px; margin-bottom: 8px; }
+  .booking-page .card { padding: 16px; }
+  .booking-page :is(input, select) { font-size: 16px; padding: 10px; }
+  .booking-page .booking-form .vehicle-fields,
+  .booking-page .registration-fields .filter-box { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .booking-page .vehicle-fields label { grid-column: auto; }
+  .booking-page .vehicle-fields:not(.custom-type) label:first-child,
+  .booking-page .registration-fields label:last-child { grid-column: 1 / -1; }
+  .booking-form .btn, .service-tools input, .service-tools select, .service-cart .btn { width: 100%; }
+  .service-tools h2 { width: 100%; font-size: 20px; }
+  .booking-page .service-info { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .service-info .btn { grid-column: 1 / -1; }
+  .booking-page .service-cart { padding: 10px 14px; }
+  .service-cart .row { gap: 6px; }
+  .cart-review summary { min-height: 36px; }
+  .top-header:has(+ .booking-page) .brand { gap: 4px; }
+  .top-header:has(+ .booking-page) .brand h2 { font-size: 18px; }
+  .top-header:has(+ .booking-page) .brand img { height: 30px; }
+  .top-header:has(+ .booking-page) .nav a { font-size: 13px; gap: 5px; }
+}
+@media (max-width: 480px) {
+  .top-header:has(+ .booking-page) .nav a { flex-direction: column; gap: 3px; font-size: 12px; }
+  .top-header:has(+ .booking-page) .user-menu { gap: 0; margin-right: 48px; }
+  .top-header:has(+ .booking-page) .user-chip { padding: 2px; }
+  .booking-page .registration-fields .filter-box { grid-template-columns: 1fr; }
+  .booking-page .vehicle-fields input::placeholder { font-size: 13px; }
+}
+@media (max-width: 370px) {
+  .booking-page .booking-form .vehicle-fields { grid-template-columns: 1fr; }
+  .top-header:has(+ .booking-page) .brand img { display: none; }
+  .top-header:has(+ .booking-page) .nav a { white-space: normal; text-align: center; }
+}
+@media (max-height: 520px) {
+  .booking-page .service-cart { position: static; max-height: none; }
+  .top-header:has(+ .booking-page) { position: relative; }
+  .booking-page ~ .chat-fab { position: absolute; }
+}

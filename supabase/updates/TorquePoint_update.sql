@@ -359,10 +359,22 @@ revoke all on function public.inventory_text, public.inventory_count, public.inv
 grant execute on function public.inventory_text, public.inventory_count, public.inventory_cents,
   public.inventory_save, public.inventory_import to service_role;
 
--- Let the API embed job_parts in bookings queries straight away.
+-- 007: workshop updates sent to the customer about a job (My Service History + email). API only.
+create table if not exists public.job_updates (
+  id bigint generated always as identity primary key,
+  booking_id bigint not null references public.bookings on delete cascade,
+  message text not null check (length(message) between 1 and 1000),
+  author text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists job_updates_booking_idx on public.job_updates (booking_id, id);
+alter table public.job_updates enable row level security;
+
+-- Let the API embed job_parts and job_updates in bookings queries straight away.
 notify pgrst, 'reload schema';
 
 grant select, insert, update on public.parts, public.part_movements, public.job_parts to service_role;
+grant select, insert on public.job_updates to service_role;
 commit;
 
 select exists(select from pg_trigger where tgrelid='public.bookings'::regclass
@@ -370,4 +382,5 @@ select exists(select from pg_trigger where tgrelid='public.bookings'::regclass
   (select count(mechanic_ids) from public.bookings) as bookings_with_team_field,
   (select count(*) from public.service_packages) as services,
   (select count(*) from public.parts) as inventory_items,
-  (select count(*) from public.job_parts) as job_part_lines;
+  (select count(*) from public.job_parts) as job_part_lines,
+  (select count(*) from public.job_updates) as job_updates;

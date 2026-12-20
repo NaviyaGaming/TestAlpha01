@@ -167,7 +167,9 @@ app.get('/api/availability', auth, async (req, res) => {
 
 // ---------- customer bookings ----------
 app.get('/api/me/bookings', auth, async (req, res) => {
-  res.json(must(await db.from('bookings').select('*, ratings(id), ' + JOB_PARTS).eq('user_id', req.user.id).order('created_at', { ascending: false })).map(invoiceFor));
+  res.json(must(await db.from('bookings').select('*, ratings(id), job_updates(id, message, created_at), ' + JOB_PARTS)
+    .eq('user_id', req.user.id).order('created_at', { ascending: false })
+    .order('id', { referencedTable: 'job_updates', ascending: false })).map(invoiceFor));
 });
 
 function validateSlot(date, time) {
@@ -429,7 +431,7 @@ app.post('/api/admin/bookings/:id/paid', desk, lockedJob(async (req, res) => {
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
 async function adminBookings({ search = '', status = '' }) {
-  const all = must(await db.from('bookings').select('*, profiles(name, email), vehicles(*), ' + JOB_PARTS).order('created_at', { ascending: false }));
+  const all = must(await db.from('bookings').select('*, profiles(name, email, phone), vehicles(*), ' + JOB_PARTS).order('created_at', { ascending: false }));
   const names = new Map(must(await db.from('mechanics').select('id,name')).map(m => [m.id, m.name]));
   for (const b of all) b.team = teamIds(b).map(id => names.get(id)).filter(Boolean);
   const s = String(search).toLowerCase();
@@ -444,6 +446,26 @@ app.get('/api/admin/bookings/:id/parts', admin, async (req, res) => {
 });
 
 app.get('/api/admin/bookings', desk, async (req, res) => res.json(await adminBookings(req.query)));
+
+// ---------- customer updates (job_updates, migration 007) ----------
+const UPDATE_FIELDS = 'id, message, author, created_at';
+
+app.get('/api/admin/bookings/:id/updates', desk, async (req, res) =>
+  res.json(must(await db.from('job_updates').select(UPDATE_FIELDS).eq('booking_id', req.params.id).order('id', { ascending: false }))));
+
+app.post('/api/admin/bookings/:id/updates', desk, async (req, res) => {
+  const message = clean(req.body?.message, 1000) || fail(422, 'Write an update first.');
+  const b = await getBooking(req.params.id);
+  if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
+  const row = must(await db.from('job_updates')
+    .insert({ booking_id: b.id, message, author: req.user.name || req.user.email }).select(UPDATE_FIELDS).single());
+  sendMail(b.profiles.email, `TorquePoint Update - #INV-${b.id}`, `
+    <h2>Update on your ${esc(b.vehicle_details)}</h2>
+    <p style="white-space:pre-wrap">${esc(message)}</p>
+    <p>Status: <strong>${esc(b.status)}</strong> · <a href="${APP_URL}/history">My Service History</a></p>
+    <p>Best Regards,<br>TorquePoint Team</p>`);
+  res.status(201).json(row);
+});
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [

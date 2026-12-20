@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { money } from '../lib';
 
-export function JobParts({ job, close }) {
-  const dialog = useRef(null);
+// Parts tab of the job popup (JobSheet). onChange(bill) reports the new totals after every add or return.
+export function JobParts({ job, onChange }) {
   const [bill, setBill] = useState(job);
   const [stock, setStock] = useState([]);
   const [query, setQuery] = useState('');
@@ -22,12 +22,13 @@ export function JobParts({ job, close }) {
       ]);
       setBill(current);
       setStock(parts);
+      onChange(current);
     } catch (err) {
       setStock([]);
       setError(err.message);
     } finally { setBusy(false); }
   }
-  useEffect(() => { dialog.current.showModal(); refresh(); }, []);
+  useEffect(() => { refresh(); }, []);
   const matches = stock.filter(p => !p.archived && [p.name, p.sku, p.category].some(
     s => s.toLowerCase().includes(query.trim().toLowerCase())));
   const locked = bill.paid_at || bill.status === 'Cancelled';
@@ -55,13 +56,7 @@ export function JobParts({ job, close }) {
     await refresh();
   }
 
-  return <dialog ref={dialog} className="stock-editor job-parts" aria-labelledby="parts-title"
-    onCancel={e => busy ? e.preventDefault() : close()}>
-    <div className="row between">
-      <h2 id="parts-title">Parts · #INV-{job.id}</h2>
-      <button className="btn-sm" onClick={close} disabled={busy}>Done</button>
-    </div>
-    <p className="small muted">{job.vehicle_details}</p>
+  return <div className="job-parts">
     <div className="bill-totals">
       <div>Services<strong>{money(bill.serviceTotal)}</strong></div>
       <div>Spare parts<strong>{money(bill.partsTotal)}</strong></div>
@@ -105,5 +100,5 @@ export function JobParts({ job, close }) {
         </div>
       </section>}
     </>}
-  </dialog>;
+  </div>;
 }

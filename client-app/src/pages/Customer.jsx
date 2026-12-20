@@ -420,7 +420,11 @@ export function HistoryTable({ bookings, onCancel }) {
               <td data-label="Appointment"><span className="nowrap">{fmtDate(b.booking_date)}</span><div className="muted small nowrap">{b.booking_time}</div></td>
               <td data-label="Amount"><span className="mono nowrap">{money(b.price)}</span>
                 <div><span className={'badge ' + (b.paid_at ? 'badge-success' : 'badge-warning')}>{b.paid_at ? 'Paid' : 'Unpaid'}</span></div></td>
-              <td data-label="Status"><StatusBadge status={b.status} /><Progress status={b.status} /></td>
+              <td data-label="Status"><StatusBadge status={b.status} /><Progress status={b.status} />
+                {b.job_updates?.length > 0 && <details className="small job-updates">
+                  <summary><i className="fa-solid fa-bell" /> Workshop updates ({b.job_updates.length})</summary>
+                  {b.job_updates.map(u => <p key={u.id}><span className="muted">{new Date(u.created_at).toLocaleString()}</span><br />{u.message}</p>)}
+                </details>}</td>
               <td className="history-actions">{b.status !== 'Cancelled' && <RowMenu label={`Actions for job ${b.id}`}>
                 <button role="menuitem" onClick={() => invoice(b.id)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
                 {b.status === 'Booked' && <Link role="menuitem" to="/book" state={{ reschedule: b }}><i className="fa-solid fa-calendar-days" /> Reschedule</Link>}

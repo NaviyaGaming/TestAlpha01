@@ -53,9 +53,7 @@
   .inventory .page-head .btn { padding-inline: 10px; }
 }
 
-.job-parts-btn { margin-top: 8px; color: var(--primary); }
-.job-parts { width: min(680px, 96vw); }
-.bill-totals { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; margin: 18px 0; padding: 14px; background: var(--bg); border-radius: 8px; }
+.bill-totals { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; margin: 0 0 18px; padding: 14px; background: var(--bg); border-radius: 8px; }
 .bill-totals strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
 .bill-totals > div:last-child { color: var(--primary); }
 .job-parts section, .job-parts form { margin-top: 18px; }

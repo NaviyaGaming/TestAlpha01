@@ -1,4 +1,4 @@
-import { JobParts } from './JobParts';
+import { JobSheet, StatusBadge, PaidBadge, vehicleName } from './JobSheet';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
@@ -12,9 +12,10 @@ import { STATUSES, money, fmtDate, localDate } from '../lib';
 const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
 
 const NAV = [
-  ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards'], ['/calendar', 'fa-calendar-days', 'Calendar']]],
+  ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards']]],
   ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/inventory', 'fa-boxes-stacked', 'Inventory'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
   ['Support', [['/chat', 'fa-comments', 'Messages']]],
+  ['Settings', [['/calendar', 'fa-calendar-days', 'Calendar']]],
 ];
 
 export function AdminLayout() {
@@ -170,7 +171,7 @@ function TeamEditor({ job, close, save }) {
 export function JobCards() {
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const [partsJob, setPartsJob] = useState(null);
+  const [sheet, setSheet] = useState(null); // { job, tab } for the JobSheet popup
   const [editing, setEditing] = useState(null);
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState({ search: '', status: '' });
@@ -181,7 +182,7 @@ export function JobCards() {
   const [mechanics, setMechanics] = useState(null);
   const loadTeam = () => api('/admin/team').then(setMechanics).catch(e => setMsg(e.message));
   usePoll(loadTeam, 30000);
-  useEffect(() => { loadRows(); }, []);
+  useEffect(() => { loadRows(); }, [filter.status]);
   function refreshJobs() {
     loadRows();
     loadTeam();
@@ -196,66 +197,62 @@ export function JobCards() {
 
   return <>
     {toast}
-    <h1>Job Cards</h1>
-    {partsJob && <JobParts job={partsJob} close={() => { setPartsJob(null); loadRows(); }} />}
+    <div className="page-head"><div>
+      <h1>Job Cards</h1>
+      <p className="muted">{rows ? `${rows.length} job${rows.length === 1 ? '' : 's'} · ` : ''}Click a card for details, spare parts and customer updates.</p>
+    </div></div>
+    {sheet && <JobSheet {...sheet} close={() => { setSheet(null); loadRows(); }} />}
     {mechanics && <TeamStatus mechanics={mechanics} />}
     {editing && <TeamEditor job={editing} close={() => { setEditing(null); loadRows(); }}
       save={() => { setEditing(null); setMsg('Mechanics updated.'); refreshJobs(); }} />}
     <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
-      <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-      <Select aria-label="Status filter" value={filter.status} onChange={status => setFilter({ ...filter, status })}
-        options={[{ value: '', label: 'All except cancelled' }, ...STATUSES, 'Cancelled']} />
-      <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
+      <input type="search" className="grow" aria-label="Search jobs" placeholder="Search by email, vehicle, plate, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
+      <button className="btn"><i className="fa-solid fa-magnifying-glass" /> Search</button>
     </form>
-
-    <div className="table-card">
-      <table className="data-table">
-        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Services &amp; parts</th><th>Appointment</th><th>Mechanics</th><th>Status</th><th>Payment</th><th><span className="sr-only">Actions</span></th></tr></thead>
-        <tbody>
-          {rows?.length === 0 && <tr><td colSpan={9} className="center muted">No bookings found.</td></tr>}
-          {rows?.map(b => (
-            <tr key={b.id} className={b.status === 'Completed' ? 'completed-job' : ''}>
-              <td className="mono">#INV-{b.id}</td>
-              <td>{b.profiles?.name}<div className="muted small">{b.profiles?.email}</div></td>
-              <td>{b.vehicle_details}<div className="muted small">{b.vehicle_mileage} km</div>
-                {b.vehicles && <details className="small"><summary>{b.vehicles.plate_no || 'Details'}</summary>
-                  {[b.vehicles.vin, b.vehicles.fuel, b.vehicles.transmission, b.vehicles.color, b.vehicles.notes].filter(Boolean).join(' · ')}
-                </details>}</td>
-              <td>{b.items.map((item, i) => <div key={i}>{item.service_name}{b.items.length > 1 && <span className="muted small"> · {money(item.price)}</span>}</div>)}
-                {b.parts.length > 0 && <details className="small">
-                  <summary>Parts · {money(b.partsTotal)}</summary>
-                  {b.parts.map(p => <div key={p.issue}>{p.quantity} × {p.name} · {money(p.amount)}</div>)}
-                </details>}
-                <strong className="mono small">{money(b.price)}</strong>
-                {profile.role === 'admin' && !b.paid_at && b.status !== 'Cancelled' && (b.status !== 'Completed' || b.parts.length > 0) &&
-                  <div><button className="btn-sm job-parts-btn" onClick={() => setPartsJob(b)}>
-                    <i className="fa-solid fa-box-open" /> {b.parts.length ? 'Manage parts' : 'Add parts'}</button></div>}
-              </td>
-              <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
-              <td><div className="job-team">
-                {b.team.map((name, i) => <span className="badge badge-info" key={i}>{name}</span>)}
-                {!b.team.length && <span className="muted small">Unassigned</span>}
-              </div></td>
-              <td>{b.status === 'Completed' ? <span className="badge done"><i className="fa-solid fa-circle-check" /> Completed</span> :
-                b.status === 'Cancelled' ? <span className="badge badge-danger">Cancelled</span> :
-                <Select aria-label={`Status of job ${b.id}`} value={b.status} onChange={s => setStatus(b.id, s)} options={STATUSES} />}</td>
-              <td>{b.paid_at ? <span className="badge badge-success">Paid</span>
-                : b.status === 'Cancelled' ? <span className="muted small">—</span> : <span className="badge badge-warning">Unpaid</span>}</td>
-              <td className="row-actions"><RowMenu label={`Actions for job ${b.id}`}>
-                {!b.paid_at && b.status !== 'Cancelled' &&
-                  <button role="menuitem" onClick={() => markPaid(b)}><i className="fa-solid fa-money-bill" /> Mark as paid</button>}
-                {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
-                  <button role="menuitem" onClick={() => setEditing(b)}><i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit mechanics' : 'Assign mechanics'}</button>}
-                {profile.role === 'admin' && <button role="menuitem" onClick={() => navigate('/inventory?job=' + b.id)}>
-                  <i className="fa-solid fa-boxes-stacked" /> Inventory for job</button>}
-                <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
-              </RowMenu></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="status-pills" aria-label="Filter by status">
+      {[['', 'All active'], ...STATUSES.map(s => [s, s]), ['Cancelled', 'Cancelled']].map(([value, label]) =>
+        <button key={label} type="button" className="chip" data-status={value || undefined} aria-pressed={filter.status === value}
+          onClick={() => setFilter({ ...filter, status: value })}>{label}</button>)}
     </div>
 
+    {!rows && <p className="muted">Loading jobs...</p>}
+    {rows?.length === 0 && <div className="card empty-state"><i className="fa-solid fa-clipboard-list" /><h3>No jobs found</h3><p className="muted">Try another status or search.</p></div>}
+    <div className="job-board">
+      {rows?.map(b => {
+        const open = tab => setSheet({ job: b, tab });
+        return <article key={b.id} className="job-tile" data-status={b.status}>
+          <div className="job-tile-top"><span className="mono small muted">#INV-{b.id}</span><StatusBadge status={b.status} /></div>
+          <div>
+            <h3><button className="job-open" onClick={() => open('overview')}>{vehicleName(b)}</button></h3>
+            <p className="muted small">{[b.vehicles?.plate_no, `${b.vehicle_mileage} km`].filter(Boolean).join(' · ')}</p>
+          </div>
+          <ul className="job-facts">
+            <li><i className="fa-regular fa-user" /> <span>{b.profiles?.name || b.profiles?.email}</span></li>
+            <li><i className="fa-regular fa-calendar" /> <span>{fmtDate(b.booking_date)} · {b.booking_time}</span></li>
+            <li><i className="fa-solid fa-wrench" /> <span>{b.items.map(item => item.service_name).join(', ')}</span></li>
+            {b.parts.length > 0 && <li><i className="fa-solid fa-box-open" /> <span>{b.parts.reduce((n, p) => n + p.quantity, 0)} parts · {money(b.partsTotal)}</span></li>}
+            <li><i className="fa-solid fa-user-gear" /> {b.team.length ? <span>{b.team.join(', ')}</span> : <span className="muted">Unassigned</span>}</li>
+          </ul>
+          <div className="job-tile-total"><strong className="mono">{money(b.price)}</strong><PaidBadge job={b} /></div>
+          <div className="job-tile-actions">
+            {['Completed', 'Cancelled'].includes(b.status) ? <span className="grow" /> :
+              <Select aria-label={`Change status of job ${b.id}`} value="" placeholder="Change status"
+                onChange={s => setStatus(b.id, s)} options={STATUSES.filter(s => s !== b.status)} />}
+            <button className="btn-sm icon-only" title="Parts" aria-label={`Parts for job ${b.id}`} onClick={() => open('parts')}><i className="fa-solid fa-box-open" /></button>
+            {b.status !== 'Cancelled' && <button className="btn-sm icon-only" title="Update customer" aria-label={`Send customer update for job ${b.id}`} onClick={() => open('updates')}><i className="fa-solid fa-bell" /></button>}
+            <RowMenu label={`Actions for job ${b.id}`}>
+              {!b.paid_at && b.status !== 'Cancelled' &&
+                <button role="menuitem" onClick={() => markPaid(b)}><i className="fa-solid fa-money-bill" /> Mark as paid</button>}
+              {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
+                <button role="menuitem" onClick={() => setEditing(b)}><i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit mechanics' : 'Assign mechanics'}</button>}
+              {profile.role === 'admin' && <button role="menuitem" onClick={() => navigate('/inventory?job=' + b.id)}>
+                <i className="fa-solid fa-boxes-stacked" /> Inventory for job</button>}
+              <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
+            </RowMenu>
+          </div>
+        </article>;
+      })}
+    </div>
   </>;
 }
 

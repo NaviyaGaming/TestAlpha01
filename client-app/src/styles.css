@@ -392,6 +392,9 @@ body:has(.service-cart) .chat-panel { bottom: 196px; max-height: calc(100dvh - 2
 .progress { display: grid; gap: 4px; margin-top: 8px; min-width: 120px; max-width: 180px; }
 .progress-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .progress-bar span { display: block; height: 100%; background: var(--primary); border-radius: inherit; }
+.job-updates { margin-top: 8px; max-width: 260px; }
+.job-updates summary { color: var(--primary); font-weight: 600; }
+.job-updates p { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Narrow screens: each booking becomes a card with labelled fields. */
 @media (max-width: 1080px) {

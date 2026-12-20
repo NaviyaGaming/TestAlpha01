@@ -67,7 +67,9 @@ Run [005_staff_role.sql](supabase/migrations/005_staff_role.sql) once on an exis
 
 ## Staff job cards
 
-Open **Job Cards** to search jobs, change status or manage payments. Use **Export CSV** under **Most Popular Services** on the Dashboard to download all bookings except cancelled ones. Completed rows have a green check. **Services** lists packages alphabetically with model, search and price controls.
+Open **Job Cards** to search jobs, filter by status pills, change status or manage payments. Each job is a colour-coded card; click it to open the job popup with three tabs: **Overview** (customer, vehicle, mechanics, invoice), **Parts** (admins add or return spare parts) and **Customer updates** (write a message or pick a quick template; it is emailed to the customer and listed in their My Service History). The box and bell icons on a card open those tabs directly. Customer updates need [007_job_updates.sql](supabase/migrations/007_job_updates.sql): run it once in the Supabase SQL Editor (safe to run again), or My Service History will fail to load.
+
+The blocked-dates **Calendar** now lives under **Settings** in the sidebar. Use **Export CSV** under **Most Popular Services** on the Dashboard to download all bookings except cancelled ones. Completed cards have a green stripe. **Services** lists packages alphabetically with model, search and price controls.
 
 For an existing database with migrations 001-004 already covered, run [005_job_teams.sql](supabase/migrations/005_job_teams.sql) once in the Supabase SQL Editor. New installations already include this in schema.sql. Refresh Job Cards after upgrading.
 

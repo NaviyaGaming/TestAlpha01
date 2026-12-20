@@ -6,6 +6,7 @@ import { AuthProvider, Protected } from './auth';
 import { Login } from './pages/Login';
 import { Mechanic } from './pages/Mechanic';
 import { AdminLayout, Dashboard, JobCards, AdminServices, AdminMechanics, AdminCalendar, AdminChat } from './pages/Admin';
+import { DialogHost } from './dialog';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root'));
@@ -31,6 +32,7 @@ if (!configured) {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <DialogHost />
       </AuthProvider>
     </BrowserRouter>,
   );

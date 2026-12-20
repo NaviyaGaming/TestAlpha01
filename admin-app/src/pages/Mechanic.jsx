@@ -4,13 +4,14 @@ import { useAuth } from '../auth';
 import { Brand, usePoll } from '../components';
 import { Select } from '../select';
 import { fmtDate } from '../lib';
+import { useMsg } from '../dialog';
 
 const OPTIONS = { 'Awaiting Parts': 'Mark as Awaiting Parts', 'In Progress': 'Start Working (In Progress)', 'Ready for Pickup': 'Mark as Ready for Pickup' };
 
 export function Mechanic() {
   const { profile, logout } = useAuth();
   const [jobs, setJobs] = useState(null);
-  const [msg, setMsg] = useState('');
+  const [toast, setMsg] = useMsg();
   const load = () => api('/mechanic/jobs').then(setJobs).catch(e => setMsg(e.message));
   usePoll(load, 30000);
 
@@ -30,7 +31,7 @@ export function Mechanic() {
     </header>
     <main className="container narrow">
       <div className="page-head"><div><h1>My Assigned Jobs</h1><p className="muted">Vehicles currently assigned to you. Update the status as you work.</p></div></div>
-      {msg && <p className="toast" onClick={() => setMsg('')}>{msg}</p>}
+      {toast}
       {!profile.mechanic_id && <p className="alert">Your account is not linked to a mechanic profile yet. Ask an admin.</p>}
       {jobs?.length === 0 && (
         <div className="card empty-state"><i className="fa-solid fa-mug-hot" /><h3>No Active Jobs</h3><p className="muted">Enjoy a cup of coffee!</p></div>

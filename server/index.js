@@ -1,4 +1,4 @@
-import { mountInventory, InventoryError, withJobLock } from './inventory.js';
+import { mountInventory, InventoryError, withJobLock, JOB_PARTS, jobLines } from './inventory.js';
 import { quote, bookingItems, presentBooking, paymentFields } from './booking-items.js';
 import { servicesFor, describeService, vehicleError, normalizePlate, plateHelp } from './catalogue.js';
 import express from 'express';
@@ -83,7 +83,7 @@ const desk = [auth, role('admin', 'staff')];
 const lockedJob = handler => (req, res) => withJobLock(req.params.id, () => handler(req, res));
 
 async function getBooking(id) {
-  const b = must(await db.from('bookings').select('*, profiles(name, email, phone)').eq('id', id).maybeSingle());
+  const b = must(await db.from('bookings').select('*, profiles(name, email, phone), ' + JOB_PARTS).eq('id', id).maybeSingle());
   return b || fail(404, 'Booking not found.');
 }
 
@@ -167,7 +167,7 @@ app.get('/api/availability', auth, async (req, res) => {
 
 // ---------- customer bookings ----------
 app.get('/api/me/bookings', auth, async (req, res) => {
-  res.json(must(await db.from('bookings').select('*, ratings(id)').eq('user_id', req.user.id).order('created_at', { ascending: false })).map(invoiceFor));
+  res.json(must(await db.from('bookings').select('*, ratings(id), ' + JOB_PARTS).eq('user_id', req.user.id).order('created_at', { ascending: false })).map(invoiceFor));
 });
 
 function validateSlot(date, time) {
@@ -191,7 +191,7 @@ app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
   if (blocked.length) fail(400, 'The service center is closed that day.');
   const result = await db.from('bookings').update({ booking_date: date, booking_time: time })
     .eq('id', b.id).eq('user_id', req.user.id).eq('status', 'Booked')
-    .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select().maybeSingle();
+    .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select('*, ' + JOB_PARTS).maybeSingle();
   if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
   const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
   res.json(invoiceFor(updated));
@@ -401,7 +401,7 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), 
 app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
   const id = req.user.mechanic_id;
   if (!id) return res.json([]);
-  const jobs = () => db.from('bookings').select('*, vehicles(*)')
+  const jobs = () => db.from('bookings').select('*, vehicles(*), ' + JOB_PARTS)
     .in('status', ['Booked', ...NEEDS_MECHANIC]).order('created_at');
   const result = await jobs().contains('mechanic_ids', [id]);
   // Existing databases can still serve individual jobs before migration 005.
@@ -429,7 +429,7 @@ app.post('/api/admin/bookings/:id/paid', desk, lockedJob(async (req, res) => {
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
 async function adminBookings({ search = '', status = '' }) {
-  const all = must(await db.from('bookings').select('*, profiles(name, email), vehicles(*)').order('created_at', { ascending: false }));
+  const all = must(await db.from('bookings').select('*, profiles(name, email), vehicles(*), ' + JOB_PARTS).order('created_at', { ascending: false }));
   const names = new Map(must(await db.from('mechanics').select('id,name')).map(m => [m.id, m.name]));
   for (const b of all) b.team = teamIds(b).map(id => names.get(id)).filter(Boolean);
   const s = String(search).toLowerCase();
@@ -694,9 +694,9 @@ app.delete('/api/admin/chats/:id', desk, async (req, res) => {
   res.json({ ok: true });
 });
 
-const inventory = mountInventory(app, admin, getBooking);
-function invoiceFor(b) {
-  return presentBooking(b, b.paid_at ? [] : inventory.lines(b.id));
+mountInventory(app, admin, getBooking, db);
+function invoiceFor({ job_parts, ...b }) {
+  return presentBooking(b, b.paid_at ? [] : jobLines(job_parts));
 }
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

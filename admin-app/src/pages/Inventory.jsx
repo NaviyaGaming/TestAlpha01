@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, download } from '../api';
 import { money } from '../lib';
 import { RowMenu } from '../rowmenu';
+import { Select } from '../select';
 import './inventory.css';
 
 const root = '/admin/inventory';
@@ -50,8 +51,8 @@ function Editor({ action, job, close, saved, groups }) {
         <label>Shelf / bin<input maxLength={50} name="location" defaultValue={p?.location} placeholder="A-03" /></label>
         <label>Supplier<input maxLength={100} name="supplier" defaultValue={p?.supplier} placeholder="Optional" /></label>
         <label>Low-stock threshold<input required name="minimum" type="number" min="0" max="9999999" defaultValue={p?.minimum ?? 5} /></label>
-        <label>Unit cost (Rs.)<input required name="cost" type="number" min="0" step="0.01" max="99999999.99" defaultValue={p && p.cost / 100} /></label>
-        <label>Selling price (Rs.)<input required name="price" type="number" min="0" step="0.01" max="99999999.99" defaultValue={p && p.price / 100} /></label>
+        <label>Unit cost (Rs.)<input required name="cost" type="number" min="0" step="0.01" max="9999999.99" defaultValue={p && p.cost / 100} /></label>
+        <label>Selling price (Rs.)<input required name="price" type="number" min="0" step="0.01" max="9999999.99" defaultValue={p && p.price / 100} /></label>
         {!p && <label>Opening quantity<input required name="stock" type="number" min="0" max="9999999" defaultValue="0" /></label>}
       </div>}
       {adjust && <>
@@ -179,12 +180,10 @@ export function Inventory() {
       {history ? <History key={[job, history.part?.id, history.refresh].join('-')} part={history.part} job={job} /> : <>
         <div className="stock-tools">
           <input type="search" aria-label="Search inventory" value={search} placeholder="Search parts, SKU, supplier or shelf" onChange={e => setSearch(e.target.value)} />
-          <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
-            <option value="">All categories</option>{groups.map(g => <option key={g}>{g}</option>)}
-          </select>
-          <select aria-label="Stock status" value={filter} onChange={e => setFilter(e.target.value)}>
-            <option value="">All active parts</option>{Object.keys(tones).map(t => <option key={t}>{t}</option>)}
-          </select>
+          <Select aria-label="Category" value={category} onChange={setCategory}
+            options={[{ value: '', label: 'All categories' }, ...groups]} />
+          <Select aria-label="Stock status" value={filter} onChange={setFilter}
+            options={[{ value: '', label: 'All active parts' }, ...Object.keys(tones)]} />
         </div>
         {!shown.length ? <div className="card empty-state">
           <i className="fa-solid fa-box-open" />

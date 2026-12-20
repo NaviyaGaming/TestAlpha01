@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
 import { Select } from '../select';
 import { RowMenu } from '../rowmenu';
+import { ask, useMsg } from '../dialog';
 import { STATUSES, money, fmtDate, localDate } from '../lib';
 
 const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
@@ -49,11 +50,6 @@ export function AdminLayout() {
   </div>;
 }
 
-function useMsg() {
-  const [msg, setMsg] = useState('');
-  const el = msg && <p className="toast" onClick={() => setMsg('')}>{msg}</p>;
-  return [el, setMsg];
-}
 
 function TeamStatus({ mechanics }) {
   const available = mechanics.filter(m => m.is_available).length;
@@ -195,7 +191,7 @@ export function JobCards() {
     refreshJobs();
   }
   const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
-  const markPaid = b => confirm(`Mark #INV-${b.id} as paid for ${money(b.price)} including parts and email the invoice?`) &&
+  const markPaid = async b => await ask({ title: 'Mark as paid?', message: `Mark #INV-${b.id} as paid for ${money(b.price)} including parts and email the invoice to the customer?`, confirm: 'Mark paid', icon: 'fa-money-bill' }) &&
     act(api(`/admin/bookings/${b.id}/paid`, { method: 'POST', body: { total: b.price } }));
 
   return <>
@@ -306,7 +302,7 @@ export function AdminServices() {
     finally { setSaving(false); }
   }
   async function remove(s) {
-    if (!confirm(`Delete "${s.service_name}"? Existing bookings keep their price.`)) return;
+    if (!await ask({ title: 'Delete service?', message: `"${s.service_name}" will be removed. Existing bookings keep their price.`, confirm: 'Delete', danger: true })) return;
     try { await api(`/admin/services/${s.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
   }
 
@@ -370,20 +366,19 @@ export function AdminMechanics() {
     catch (err) { setMsg(err.message); }
   };
   async function removeAdmin(a) {
-    if (!confirm(`Remove admin access from ${a.email}? They become a normal customer account.`)) return;
+    if (!await ask({ title: 'Remove admin access?', message: `${a.email} becomes a normal customer account.`, confirm: 'Remove', danger: true })) return;
     try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
   }
 
   async function editStaff(st) {
-    const name = prompt(`Name for ${st.email}`, st.name || '');
-    if (name === null) return;
-    const phone = prompt(`Phone for ${st.email}`, st.phone || '');
-    if (phone === null) return;
+    const v = await ask({ title: 'Edit staff', message: st.email, fields: [{ name: 'name', label: 'Name', value: st.name }, { name: 'phone', label: 'Phone', value: st.phone }] });
+    if (!v) return;
+    const { name, phone } = v;
     try { setMsg((await api(`/admin/staff/${st.id}`, { method: 'PATCH', body: { name, phone } })).message); load(); } catch (err) { setMsg(err.message); }
   }
 
   async function del(path, question) {
-    if (!confirm(question)) return;
+    if (!await ask({ title: 'Are you sure?', message: question, confirm: 'Remove', danger: true })) return;
     try { setMsg((await api(path, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
   }
 
@@ -411,7 +406,7 @@ export function AdminMechanics() {
       <div className="row">
         <Select searchable name="user_id" required className="grow" placeholder="Select user"
           options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <button className="btn" onClick={e => !confirm('Give this user full admin access?') && e.preventDefault()}><i className="fa-solid fa-user-shield" /> Make Admin</button>
+        <button className="btn" onClick={async e => { e.preventDefault(); const f = e.currentTarget.form; if (f.reportValidity() && await ask({ title: 'Make admin?', message: 'This user gets full admin access.', confirm: 'Make admin', icon: 'fa-user-shield' })) f.requestSubmit(); }}><i className="fa-solid fa-user-shield" /> Make Admin</button>
       </div>
       {data.admins.map(a => (
         <div key={a.id} className="row between list-row">
@@ -480,7 +475,7 @@ export function AdminCalendar() {
     try { await api('/admin/blocked', { method: 'POST', body: form }); setForm({ date: '', reason: '' }); load(); } catch (err) { setMsg(err.message); }
   }
   async function unblock(b) {
-    if (!confirm(`Unblock ${fmtDate(b.date)}?`)) return;
+    if (!await ask({ title: 'Unblock date?', message: `${fmtDate(b.date)} will be open for bookings again.`, confirm: 'Unblock', icon: 'fa-calendar-check' })) return;
     try { await api(`/admin/blocked/${b.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
   }
 
@@ -551,7 +546,7 @@ export function AdminChat() {
     try { await api(`/admin/chats/${active}`, { method: 'PATCH', body: { status } }); setChat(c => ({ ...c, status })); } catch (err) { setMsg(err.message); }
   }
   async function remove() {
-    if (!confirm('Delete this conversation and all its messages?')) return;
+    if (!await ask({ title: 'Delete conversation?', message: 'This conversation and all its messages will be deleted.', confirm: 'Delete', danger: true })) return;
     try { await api(`/admin/chats/${active}`, { method: 'DELETE' }); setActive(null); setChat(null); } catch (err) { setMsg(err.message); }
   }
 

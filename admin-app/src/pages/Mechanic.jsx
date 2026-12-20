@@ -40,6 +40,7 @@ export function Mechanic() {
           <div>
             <h3>{job.vehicle_details} <span className="mono muted small">#INV-{job.id}</span></h3>
             <p><strong>Service:</strong> {job.service_name} · <strong>Mileage:</strong> {job.vehicle_mileage} km</p>
+            {job.parts.length > 0 && <p><strong>Parts:</strong> {job.parts.map(p => p.quantity + ' × ' + p.name).join(', ')}</p>}
             {job.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[job.vehicles.plate_no, job.vehicles.vin && 'VIN ' + job.vehicles.vin, job.vehicles.fuel, job.vehicles.transmission, job.vehicles.color].filter(Boolean).join(' · ')}</p>}
             {job.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {job.vehicles.notes}</p>}
             <p><strong>Appointment:</strong> {fmtDate(job.booking_date)}, {job.booking_time}</p>

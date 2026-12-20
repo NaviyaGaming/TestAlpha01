@@ -45,19 +45,31 @@ export function openInventory(path) {
       balance INTEGER NOT NULL, job INTEGER, note TEXT NOT NULL, actor TEXT NOT NULL,
       created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
+    CREATE TABLE IF NOT EXISTS job_parts (
+      issue INTEGER PRIMARY KEY REFERENCES movements(id), job INTEGER NOT NULL,
+      part INTEGER NOT NULL REFERENCES parts(id), quantity INTEGER NOT NULL CHECK(quantity>=0),
+      unit_price INTEGER NOT NULL CHECK(unit_price>=0)
+    );
+    CREATE INDEX IF NOT EXISTS job_parts_lookup ON job_parts(job,part);
     CREATE INDEX IF NOT EXISTS history_part ON movements(part,id);
     CREATE INDEX IF NOT EXISTS history_job ON movements(job,id);
   `);
   const get = id => db.prepare('SELECT * FROM parts WHERE id=?').get(id);
 
-  function save(input, actor) {
+  function lines(job) {
+    return db.prepare(`SELECT j.issue, j.part, m.sku, m.name, j.quantity, j.unit_price AS unitPrice
+      FROM job_parts j JOIN movements m ON j.issue=m.id
+      WHERE j.job=? AND j.quantity>0 ORDER BY j.issue`).all(job);
+  }
+
+  function save(input, actor, servicePrice = 0) {
     db.exec('BEGIN IMMEDIATE');
     try {
       const { kind } = input;
       const existing = kind !== 'create' && get(Number(input.id));
       if (kind !== 'create' && (!existing || existing.version !== input.version))
         throw new InventoryError('This part changed. Close this window and reopen it to try again.', 409);
-      if (existing?.archived && kind !== 'restore') throw new InventoryError('Restore this part first.');
+      if (existing?.archived && !['restore', 'return'].includes(kind)) throw new InventoryError('Restore this part first.');
       let id = existing?.id, delta = 0, job = null;
       const note = field(input.note, 'note', 240, true);
       if (kind === 'create' || kind === 'edit') {
@@ -88,6 +100,18 @@ export function openInventory(path) {
           if (kind === 'return') {
             const { used } = db.prepare('SELECT -sum(delta) AS used FROM movements WHERE part=? AND job=?').get(id, job);
             if (qty > (used || 0)) throw new InventoryError('Cannot return more than this job used.');
+            // Job Cards selects a specific price lot. General inventory returns
+            // reverse the newest issues first, then any unbilled legacy stock.
+            let remaining = qty;
+            for (const line of lines(job).reverse()) {
+              if (line.part !== id || (input.issue != null && input.issue !== line.issue)) continue;
+              const take = Math.min(remaining, line.quantity);
+              db.prepare('UPDATE job_parts SET quantity=quantity-? WHERE issue=?').run(take, line.issue);
+              remaining -= take;
+              if (!remaining) break;
+            }
+            if (remaining && input.issue != null) throw new InventoryError('That quantity is no longer on the invoice.', 409);
+            if (existing.archived) db.prepare('UPDATE parts SET archived=0 WHERE id=?').run(id);
           }
         } else if (kind === 'return' || (kind !== 'receive' && !note)) {
           throw new InventoryError(kind === 'return' ? 'Enter a job number.' : 'Add a reason for this stock change.');
@@ -96,8 +120,14 @@ export function openInventory(path) {
       }
       if (existing) db.prepare('UPDATE parts SET version=version+1 WHERE id=?').run(id);
       const part = get(id);
-      db.prepare('INSERT INTO movements(part,sku,name,kind,delta,balance,job,note,actor) VALUES(?,?,?,?,?,?,?,?,?)')
+      const movement = db.prepare('INSERT INTO movements(part,sku,name,kind,delta,balance,job,note,actor) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(id, part.sku, part.name, kind, delta, part.stock, job, note, actor);
+      if (job && kind === 'issue') {
+        const total = lines(job).reduce((n, line) => n + line.quantity * line.unitPrice, Math.round(servicePrice * 100));
+        if (total - delta * part.price >= 1e12) throw new InventoryError('Invoice exceeds the maximum amount.');
+        db.prepare('INSERT INTO job_parts(issue,job,part,quantity,unit_price) VALUES(?,?,?,?,?)')
+          .run(movement.lastInsertRowid, job, id, -delta, part.price);
+      }
       db.exec('COMMIT');
       return part;
     } catch (err) {
@@ -108,12 +138,23 @@ export function openInventory(path) {
   }
 
   return {
-    save, close: () => db.close(),
+    save, lines, close: () => db.close(),
     parts: () => db.prepare('SELECT * FROM parts ORDER BY name COLLATE NOCASE,sku').all(),
     history: (part, job, before) => db.prepare(`SELECT * FROM movements
       WHERE (?=0 OR part=?) AND (?=0 OR job=?) AND id<? ORDER BY id DESC LIMIT 100`)
       .all(part, part, job, job, before),
   };
+}
+
+// One API instance owns the local stock file. Avoid interleaving a payment,
+// cancellation or status transition with an outstanding job lookup.
+const changing = new Set();
+export async function withJobLock(id, operation) {
+  const key = Number(id);
+  if (changing.has(key)) throw new InventoryError('This job is being updated. Please retry.', 409);
+  changing.add(key);
+  try { return await operation(); }
+  finally { changing.delete(key); }
 }
 
 export function mountInventory(app, admin, getBooking, pathOverride) {
@@ -137,11 +178,15 @@ export function mountInventory(app, admin, getBooking, pathOverride) {
     const input = req.body || {};
     if (['issue', 'return'].includes(input.kind) && input.job) {
       if (!['number', 'string'].includes(typeof input.job) || !Number.isSafeInteger(Number(input.job)) || !/^[1-9]\d*$/.test(String(input.job))) throw new InventoryError('Enter the numeric job ID.');
-      const job = await getBooking(Number(input.job));
-      if (input.kind === 'issue' && ['Cancelled', 'Completed'].includes(job.status))
-        throw new InventoryError('Cannot issue parts to a closed job.');
+      return withJobLock(input.job, async () => {
+        const job = await getBooking(Number(input.job));
+        if (job.paid_at || job.status === 'Cancelled' || (input.kind === 'issue' && job.status === 'Completed'))
+          throw new InventoryError('Cannot change parts on a paid or cancelled job, or issue parts after completion.');
+        const part = inventory().save(input, req.user.email || req.user.id, job.price);
+        res.json(part);
+      });
     }
     res.json(inventory().save(input, req.user.email || req.user.id));
   });
-  return () => store?.close();
+  return { close: () => store?.close(), lines: id => inventory().lines(id) };
 }

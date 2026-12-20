@@ -1,4 +1,4 @@
-import { bookingItems } from './booking-items.js';
+import { presentBooking } from './booking-items.js';
 // Invoice PDF + outgoing email.
 import PDFDocument from 'pdfkit';
 import nodemailer from 'nodemailer';
@@ -32,41 +32,47 @@ export function invoicePdf(b, customer) {
 
     doc.font('Helvetica').fontSize(10).text('Vehicle: ' + b.vehicle_details, 50, 200, { width: 495 });
     let bottom = doc.y + 14;
-    function tableHeader() {
-      doc.rect(50, bottom, 495, 24).fill('#F8FAFC');
-      doc.fillColor(MUTED).fontSize(9)
-        .text('SERVICE', 56, bottom + 8, { width: 240 })
-        .text('EST. TIME', 305, bottom + 8, { width: 95 })
-        .text('AMOUNT', 405, bottom + 8, { width: 134, align: 'right' });
-      doc.fillColor(DARK).fontSize(11);
-      bottom += 24;
-    }
-    tableHeader();
-    for (const item of bookingItems(b)) {
-      const time = item.est_time || '-';
-      const height = 16 + Math.max(doc.heightOfString(item.service_name, { width: 240 }),
-        doc.heightOfString(time, { width: 95 }));
-      if (bottom + height > 680) {
-        doc.addPage();
-        bottom = 50;
-        tableHeader();
+    const bill = b.items ? b : presentBooking(b);
+    function section(title, detail, rows) {
+      function header() {
+        doc.rect(50, bottom, 495, 24).fill('#F8FAFC');
+        doc.fillColor(MUTED).fontSize(9)
+          .text(title, 56, bottom + 8, { width: 210 })
+          .text(detail, 270, bottom + 8, { width: 145 })
+          .text('AMOUNT', 415, bottom + 8, { width: 124, align: 'right' });
+        doc.fillColor(DARK).fontSize(10);
+        bottom += 24;
       }
-      doc.text(item.service_name, 56, bottom + 8, { width: 240 })
-        .text(time, 305, bottom + 8, { width: 95 })
-        .text(money(item.price), 405, bottom + 8, { width: 134, align: 'right' });
-      bottom += height;
-      doc.moveTo(50, bottom).lineTo(545, bottom).strokeColor('#E2E8F0').lineWidth(1).stroke();
+      for (const [i, [name, detailText, price]] of rows.entries()) {
+        doc.fontSize(10);
+        const height = 16 + Math.max(doc.heightOfString(name, { width: 210 }),
+          doc.heightOfString(detailText, { width: 145 }));
+        if (bottom + height + (i === 0 ? 24 : 0) > 650) {
+          doc.addPage();
+          bottom = 50;
+          header();
+        } else if (i === 0) header();
+        doc.text(name, 56, bottom + 8, { width: 210 })
+          .text(detailText, 270, bottom + 8, { width: 145 })
+          .text(money(price), 415, bottom + 8, { width: 124, align: 'right' });
+        bottom += height;
+        doc.moveTo(50, bottom).lineTo(545, bottom).strokeColor('#E2E8F0').lineWidth(1).stroke();
+      }
     }
+    section('SERVICES', 'EST. TIME', bill.items.map(s => [s.service_name, s.est_time || '-', s.price]));
+    section('SPARE PARTS', 'QTY x UNIT PRICE', bill.parts.map(p =>
+      [p.name + ' (' + p.sku + ')', p.quantity + ' x ' + money(p.unitPrice), p.amount]));
 
-    // Totals
-    const row = (label, value, ty, bold) => {
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 14 : 11).fillColor(DARK).text(label, 330, ty);
-      doc.fillColor(bold ? BLUE : DARK).text(value, 385, ty, { width: 160, align: 'right' });
-    };
-    row('Subtotal', money(b.price), bottom + 20);
-    row('Tax (0%)', money(0), bottom + 40);
-    doc.moveTo(290, bottom + 62).lineTo(545, bottom + 62).strokeColor(DARK).lineWidth(1.5).stroke();
-    row(b.paid_at ? 'Total Paid' : 'Total Due', money(b.price), bottom + 72, true);
+    function row(label, amount, offset, bold = false) {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 13 : 10);
+      doc.fillColor(DARK).text(label, 265, bottom + offset, { width: 105 });
+      doc.fillColor(bold ? BLUE : DARK).text(money(amount), 370, bottom + offset, { width: 175, align: 'right' });
+    }
+    row('Services', bill.serviceTotal, 14);
+    row('Spare parts', bill.partsTotal, 32);
+    row('Tax (0%)', 0, 50);
+    doc.moveTo(265, bottom + 68).lineTo(545, bottom + 68).strokeColor(DARK).lineWidth(1.5).stroke();
+    row(b.paid_at ? 'Total Paid' : 'Total Due', bill.price, 78, true);
 
     doc.fillColor(MUTED).font('Helvetica').fontSize(9)
       .text('TorquePoint Service Center - 124 Galle Road, Colombo - +94 11 234 5678', 50, 770, { align: 'center', width: 495 });

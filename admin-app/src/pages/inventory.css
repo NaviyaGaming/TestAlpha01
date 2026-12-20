@@ -52,3 +52,21 @@
   .stock-fields { grid-template-columns: 1fr; }
   .inventory .page-head .btn { padding-inline: 10px; }
 }
+
+.job-parts-btn { margin-top: 8px; color: var(--primary); }
+.job-parts { width: min(680px, 96vw); }
+.bill-totals { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; margin: 18px 0; padding: 14px; background: var(--bg); border-radius: 8px; }
+.bill-totals strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+.bill-totals > div:last-child { color: var(--primary); }
+.job-parts section, .job-parts form { margin-top: 18px; }
+.job-parts h3 { margin: 0; }
+.part-options { overflow-y: auto; max-height: 30dvh; margin-top: 10px; }
+.part-option { display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 0; border-bottom: 1px solid var(--border); }
+.part-option > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.part-option .btn-sm { min-height: 34px; }
+.part-option button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 540px) {
+  .part-option { flex-wrap: wrap; gap: 6px; justify-content: space-between; }
+  .part-option > div { flex-basis: 100%; }
+  .bill-totals > div:last-child { flex-basis: 100%; }
+}

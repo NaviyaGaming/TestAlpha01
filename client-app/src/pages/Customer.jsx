@@ -358,7 +358,10 @@ export function Book() {
             <span>{item.service_name}<small className="muted"> · {item.est_time}</small></span>
             <strong className="mono">{money(item.price)}</strong>
           </div>)}
-          <div className="summary-item"><strong>Total</strong><strong className="mono">{money(totalPrice(items))}</strong></div>
+          {original?.parts?.map(p => <div className="summary-item" key={p.issue}>
+            <span>{p.quantity} × {p.name}</span><strong className="mono">{money(p.amount)}</strong>
+          </div>)}
+          <div className="summary-item"><strong>Total</strong><strong className="mono">{money(original?.price ?? totalPrice(items))}</strong></div>
           <h3>Select Time Slot {date && <small className="muted">for {fmtDate(date)}</small>}</h3>
           {!date && <p className="muted small">Pick a date on the calendar first. Sundays and holidays are closed.</p>}
           <div className="time-slots">
@@ -407,7 +410,13 @@ export function HistoryTable({ bookings, onCancel }) {
             <tr key={b.id}>
               <td data-label="Job"><span className="mono strong">#INV-{b.id}</span><div className="muted small">Booked {fmtDate(b.created_at)}</div></td>
               <td data-label="Vehicle"><strong>{name}</strong>{details.length > 0 && <div className="muted small">{details.join(' · ')}</div>}</td>
-              <td data-label="Services"><ul className="plain-list">{b.items.map((item, i) => <li key={i}>{item.service_name}</li>)}</ul></td>
+              <td data-label="Services"><div>
+                <ul className="plain-list">{b.items.map((item, i) => <li key={i}>{item.service_name}</li>)}</ul>
+                {b.parts.length > 0 && <details className="small">
+                  <summary>Spare parts · {money(b.partsTotal)}</summary>
+                  {b.parts.map(p => <div key={p.issue}>{p.name} · {p.quantity} × {money(p.unitPrice)} = {money(p.amount)}</div>)}
+                </details>}
+              </div></td>
               <td data-label="Appointment"><span className="nowrap">{fmtDate(b.booking_date)}</span><div className="muted small nowrap">{b.booking_time}</div></td>
               <td data-label="Amount"><span className="mono nowrap">{money(b.price)}</span>
                 <div><span className={'badge ' + (b.paid_at ? 'badge-success' : 'badge-warning')}>{b.paid_at ? 'Paid' : 'Unpaid'}</span></div></td>

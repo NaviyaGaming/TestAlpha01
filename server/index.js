@@ -1,5 +1,5 @@
-import { mountInventory, InventoryError } from './inventory.js';
-import { quote, bookingItems, presentBooking } from './booking-items.js';
+import { mountInventory, InventoryError, withJobLock } from './inventory.js';
+import { quote, bookingItems, presentBooking, paymentFields } from './booking-items.js';
 import { servicesFor, describeService, vehicleError, normalizePlate, plateHelp } from './catalogue.js';
 import express from 'express';
 import { randomBytes } from 'node:crypto';
@@ -79,6 +79,8 @@ const role = (...roles) => (req, res, next) =>
 const admin = [auth, role('admin')];
 // Front-desk staff: bookings, status, payments, calendar and chat; no services, staff or revenue.
 const desk = [auth, role('admin', 'staff')];
+
+const lockedJob = handler => (req, res) => withJobLock(req.params.id, () => handler(req, res));
 
 async function getBooking(id) {
   const b = must(await db.from('bookings').select('*, profiles(name, email, phone)').eq('id', id).maybeSingle());
@@ -165,7 +167,7 @@ app.get('/api/availability', auth, async (req, res) => {
 
 // ---------- customer bookings ----------
 app.get('/api/me/bookings', auth, async (req, res) => {
-  res.json(must(await db.from('bookings').select('*, ratings(id)').eq('user_id', req.user.id).order('created_at', { ascending: false })).map(presentBooking));
+  res.json(must(await db.from('bookings').select('*, ratings(id)').eq('user_id', req.user.id).order('created_at', { ascending: false })).map(invoiceFor));
 });
 
 function validateSlot(date, time) {
@@ -192,7 +194,7 @@ app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
     .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select().maybeSingle();
   if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
   const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
-  res.json(presentBooking(updated));
+  res.json(invoiceFor(updated));
 });
 
 app.post('/api/bookings', auth, async (req, res) => {
@@ -246,13 +248,14 @@ app.post('/api/bookings', auth, async (req, res) => {
   res.status(201).json(presentBooking(data));
 });
 
-app.post('/api/bookings/:id/cancel', auth, async (req, res) => {
+app.post('/api/bookings/:id/cancel', auth, lockedJob(async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
   if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
+  if (invoiceFor(b).parts.length) fail(409, 'Parts have been issued for this vehicle. Contact the workshop to arrange a return before cancellation.');
   if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
   res.json({ message: 'Booking cancelled.' });
-});
+}));
 
 app.post('/api/bookings/:id/rating', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
@@ -269,7 +272,7 @@ app.post('/api/bookings/:id/rating', auth, async (req, res) => {
 app.get('/api/bookings/:id/invoice', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.user_id !== req.user.id && !['admin', 'staff'].includes(req.user.role)) fail(404, 'Invoice not found.');
-  const pdf = await invoicePdf(b, b.profiles);
+  const pdf = await invoicePdf(invoiceFor(b), b.profiles);
   res.type('pdf').attachment(`TorquePoint-Invoice-${b.id}.pdf`).send(pdf);
 });
 
@@ -342,7 +345,7 @@ app.patch('/api/admin/bookings/:id/mechanics', desk, async (req, res) => {
   res.json({ message: 'Mechanics updated.' });
 });
 
-app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), async (req, res) => {
+app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), lockedJob(async (req, res) => {
   const status = req.body.status;
   if (!STATUSES.includes(status)) fail(400, 'Invalid status.');
   const b = await getBooking(req.params.id);
@@ -393,7 +396,7 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), 
       <p>Best Regards,<br>TorquePoint Team</p>`);
   }
   res.json({ message });
-});
+}));
 
 app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
   const id = req.user.mechanic_id;
@@ -402,23 +405,27 @@ app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
     .in('status', ['Booked', ...NEEDS_MECHANIC]).order('created_at');
   const result = await jobs().contains('mechanic_ids', [id]);
   // Existing databases can still serve individual jobs before migration 005.
-  res.json(must(result.error?.code === '42703' ? await jobs().eq('assigned_mechanic_id', id) : result).map(presentBooking));
+  res.json(must(result.error?.code === '42703' ? await jobs().eq('assigned_mechanic_id', id) : result).map(invoiceFor));
 });
 
 // ---------- admin ----------
-app.post('/api/admin/bookings/:id/paid', desk, async (req, res) => {
+app.post('/api/admin/bookings/:id/paid', desk, lockedJob(async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
   if (b.paid_at) fail(400, 'Already marked as paid.');
-  const paid = must(await db.from('bookings').update({ paid_at: new Date().toISOString() }).eq('id', b.id).is('paid_at', null).select().maybeSingle());
+  const invoice = invoiceFor(b);
+  if ((invoice.parts.length || req.body?.total != null) && req.body?.total !== invoice.price)
+    fail(409, 'The invoice total changed. Review the job and confirm payment again.');
+  const paid = must(await db.from('bookings').update(paymentFields(invoice)).eq('id', b.id)
+    .neq('status', 'Cancelled').is('paid_at', null).select().maybeSingle());
   if (!paid) fail(400, 'Already marked as paid.');
-  const pdf = await invoicePdf(paid, b.profiles);
+  const pdf = await invoicePdf(invoiceFor(paid), b.profiles);
   sendMail(b.profiles.email, `Payment Received - Invoice #INV-${b.id}`,
-    `<h2>Thank you for your payment!</h2><p>We received ${money(b.price)} for ${esc(b.service_name)} (${esc(b.vehicle_details)}).</p>
+    `<h2>Thank you for your payment!</h2><p>We received ${money(paid.price)} for ${esc(b.service_name)} (${esc(b.vehicle_details)}).</p>
      <p>Your paid invoice is attached.</p><p>Best Regards,<br>TorquePoint Team</p>`,
     [{ filename: `TorquePoint-Invoice-${b.id}.pdf`, content: pdf }]);
   res.json({ message: 'Marked as paid. Invoice emailed to the customer.' });
-});
+}));
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
 async function adminBookings({ search = '', status = '' }) {
@@ -426,19 +433,25 @@ async function adminBookings({ search = '', status = '' }) {
   const names = new Map(must(await db.from('mechanics').select('id,name')).map(m => [m.id, m.name]));
   for (const b of all) b.team = teamIds(b).map(id => names.get(id)).filter(Boolean);
   const s = String(search).toLowerCase();
-  return all.map(presentBooking).filter(b =>
+  return all.map(invoiceFor).filter(b =>
     (status ? b.status === status : b.status !== 'Cancelled') &&
     (!s || [b.profiles?.email, b.vehicle_details, b.vehicles?.plate_no, b.service_name, `inv-${b.id}`, String(b.id)].some(x => x?.toLowerCase().includes(s))));
 }
+
+app.get('/api/admin/bookings/:id/parts', admin, async (req, res) => {
+  const { id, status, paid_at, parts, serviceTotal, partsTotal, price } = invoiceFor(await getBooking(req.params.id));
+  res.json({ id, status, paid_at, parts, serviceTotal, partsTotal, price });
+});
 
 app.get('/api/admin/bookings', desk, async (req, res) => res.json(await adminBookings(req.query)));
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [
-    `INV-${b.id}`, b.profiles?.email, b.vehicle_details, b.service_name, b.est_time, b.price, b.status,
+    `INV-${b.id}`, b.profiles?.email, b.vehicle_details, b.service_name, b.est_time, b.serviceTotal,
+    b.parts.map(p => `${p.quantity} x ${p.name}`).join(', '), b.partsTotal, b.price, b.status,
     b.paid_at ? 'Paid' : 'Unpaid', b.booking_date, b.booking_time, b.team.join(', '), b.created_at]);
   res.type('csv').attachment('torquepoint_bookings.csv')
-    .send(toCsv([['Job ID', 'Customer Email', 'Vehicle', 'Service', 'Est. Time', 'Price', 'Status', 'Payment', 'Date', 'Time', 'Mechanic', 'Created'], ...rows]));
+    .send(toCsv([['Job ID', 'Customer Email', 'Vehicle', 'Service', 'Est. Time', 'Services (Rs)', 'Parts', 'Parts (Rs)', 'Total (Rs)', 'Status', 'Payment', 'Date', 'Time', 'Mechanic', 'Created'], ...rows]));
 });
 
 app.get('/api/admin/dashboard', desk, async (req, res) => {
@@ -469,7 +482,7 @@ app.get('/api/admin/services', admin, async (req, res) =>
 
 function packageFields(body) {
   const raw = String(body.price ?? '').trim();
-  if (String(body.est_time).startsWith('items:v1:')) fail(400, 'Enter a duration.');
+  if (/^(items|invoice):v1:/.test(String(body.est_time).trim())) fail(400, 'Enter a duration.');
   if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)) fail(400, 'Enter a positive price with up to two decimals.');
   const price = Number(raw);
   return {
@@ -681,7 +694,10 @@ app.delete('/api/admin/chats/:id', desk, async (req, res) => {
   res.json({ ok: true });
 });
 
-mountInventory(app, admin, getBooking);
+const inventory = mountInventory(app, admin, getBooking);
+function invoiceFor(b) {
+  return presentBooking(b, b.paid_at ? [] : inventory.lines(b.id));
+}
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 app.use((err, req, res, next) => {

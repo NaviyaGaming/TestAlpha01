@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { mountInventory, InventoryError, openInventory } from './inventory.js';
+import { paymentFields, presentBooking, quote } from './booking-items.js';
+import { mountInventory, InventoryError, openInventory, withJobLock } from './inventory.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ test('job issue endpoint accepts numeric form input and refuses closed jobs', as
   const file = join(dir, 'inventory.sqlite');
   const app = express();
   app.use(express.json());
-  const close = mountInventory(app, (req, res, next) => { req.user = { id: 'test' }; next(); },
+  const { close } = mountInventory(app, (req, res, next) => { req.user = { id: 'test' }; next(); },
     async id => ({ status: id === 3 ? 'Completed' : 'In Progress' }), file);
   app.use((err, req, res, next) => res.status(err instanceof InventoryError ? err.status : 500).json({ error: err.message }));
   const server = app.listen(0, '127.0.0.1');
@@ -75,4 +76,42 @@ test('job issue endpoint accepts numeric form input and refuses closed jobs', as
   const result = await post(change(part, 'issue', '3', '12'));
   assert.equal(result.status, 200);
   assert.equal((await result.json()).stock, 7);
+});
+
+test('job issues and returns use original selling prices and freeze the paid total', t => {
+  const db = openInventory(':memory:');
+  t.after(() => db.close());
+  const service = quote([
+    { id: 1, service_name: 'Inspection', price: 5000.10, est_time: '1 Hour' },
+    { id: 2, service_name: 'Wash', price: 500, est_time: '30 min' },
+  ]);
+  const part = db.save(filter, 'A');
+  const first = db.save(change(part, 'issue', 3, 11), 'A');
+  const original = db.lines(11)[0];
+  const edited = db.save({ ...filter, ...change(first, 'edit'), price: '650.25', name: 'New filter' }, 'A');
+  const second = db.save(change(edited, 'issue', 1, 11), 'A');
+  assert.equal(second.stock, 6);
+  assert.throws(() => db.save({ ...change(second, 'return', 4, 11), issue: original.issue }, 'A'), /no longer/);
+  const back = db.save({ ...change(second, 'return', 1, 11), issue: original.issue }, 'A');
+  assert.equal(back.stock, 7);
+  const bill = presentBooking(service, db.lines(11));
+  assert.deepEqual(bill.parts.map(p => [p.name, p.quantity, p.unitPrice, p.amount]),
+    [['Oil filter', 2, 500, 1000], ['New filter', 1, 650.25, 650.25]]);
+  assert.equal(bill.price, 7150.35);
+  assert.equal(bill.partsTotal, 1650.25);
+  assert.equal(bill.serviceTotal, 5500.10);
+  assert.equal('cost' in bill.parts[0], false);
+  const paid = presentBooking({ ...service, ...paymentFields(bill) });
+  assert.deepEqual(paid.parts, bill.parts);
+  assert.deepEqual(paid.items, bill.items);
+  assert.equal(paid.price, bill.price);
+  assert.deepEqual(db.lines(99), []);
+});
+
+test('a job cannot accept a second change while payment is being recorded', async () => {
+  await withJobLock(17, async () => {
+    await assert.rejects(withJobLock('17', async () => {}), /being updated/);
+    await withJobLock(18, async () => {});
+  });
+  await withJobLock(17, async () => {});
 });

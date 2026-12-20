@@ -65,7 +65,8 @@ function Editor({ action, job, close, saved, groups }) {
             <input name="job" type="number" min="1" required={kind === 'return'} value={jobId} placeholder="Number after #INV-"
               onChange={e => setJobId(e.target.value)} />
           </label>
-          <p className="muted small">Stock changes are recorded separately from customer charges.</p>
+          <p className="muted small"> {kind === 'return' ? 'Returning parts restores stock and reverses their original invoice charges.' :
+            jobId ? 'This adds ' + money(p.price * (+amount || 0) / 100) + ' to the customer invoice at the selling price.' : 'Enter a job ID to bill these parts to a customer.'}</p>
         </>}
         <label>Reason or reference
           <input name="note" maxLength={240} required={kind === 'count' || (kind === 'issue' && !jobId)}

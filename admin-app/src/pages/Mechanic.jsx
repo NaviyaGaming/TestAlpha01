@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Brand, usePoll } from '../components';
+import { Select } from '../select';
 import { fmtDate } from '../lib';
 
 const OPTIONS = { 'Awaiting Parts': 'Mark as Awaiting Parts', 'In Progress': 'Start Working (In Progress)', 'Ready for Pickup': 'Mark as Ready for Pickup' };
@@ -44,10 +45,8 @@ export function Mechanic() {
             <p><strong>Appointment:</strong> {fmtDate(job.booking_date)}, {job.booking_time}</p>
             <p><strong>Current Status:</strong> {job.status}</p>
           </div>
-          <select value="" onChange={e => update(job.id, e.target.value)}>
-            <option value="">-- Update Status --</option>
-            {Object.entries(OPTIONS).filter(([s]) => s !== job.status).map(([s, label]) => <option key={s} value={s}>{label}</option>)}
-          </select>
+          <Select value="" placeholder="Update status" aria-label={`Update status of job ${job.id}`} onChange={s => update(job.id, s)}
+            options={Object.entries(OPTIONS).filter(([s]) => s !== job.status).map(([value, label]) => ({ value, label }))} />
         </div>
       ))}
     </main>

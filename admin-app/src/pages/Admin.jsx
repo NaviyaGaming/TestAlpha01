@@ -3,9 +3,17 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
 import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
+import { Select } from '../select';
+import { RowMenu } from '../rowmenu';
 import { STATUSES, money, fmtDate, localDate } from '../lib';
 
 const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
+
+const NAV = [
+  ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards'], ['/calendar', 'fa-calendar-days', 'Calendar']]],
+  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/mechanics', 'fa-users', 'Staff']]],
+  ['Support', [['/chat', 'fa-comments', 'Messages']]],
+];
 
 export function AdminLayout() {
   const { profile, logout } = useAuth();
@@ -19,18 +27,19 @@ export function AdminLayout() {
     <aside className="side-nav">
       <Brand to="/" suffix="Admin" />
       <nav>
-        <NavLink to="/" end><i className="fa-solid fa-gauge" /> Dashboard</NavLink>
-        <NavLink to="/job-cards"><i className="fa-solid fa-clipboard-list" /> Job Cards</NavLink>
-        <NavLink to="/services"><i className="fa-solid fa-screwdriver-wrench" /> Services</NavLink>
-        <NavLink to="/mechanics"><i className="fa-solid fa-users" /> Staff</NavLink>
-        <NavLink to="/calendar"><i className="fa-solid fa-calendar-days" /> Calendar</NavLink>
-        <NavLink to="/chat"><i className="fa-solid fa-comments" /> Messages</NavLink>
+        {NAV.map(([group, links]) => <div key={group} className="side-group">
+          <div className="side-label">{group}</div>
+          {links.map(([to, icon, label]) => <NavLink key={to} to={to} end={to === '/'}><i className={'fa-solid ' + icon} /> {label}</NavLink>)}
+        </div>)}
       </nav>
       <div className="side-foot">
-        <span className="muted small">{profile.email}</span>
+        <div className="side-user">
+          <span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>
+          <div><strong>{profile.name || 'Admin'}</strong><div className="muted small">{profile.email}</div></div>
+        </div>
         <div className="row">
           <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
-          <button className="btn-sm danger icon-only" onClick={logout} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
+          <button className="btn-sm danger side-logout" onClick={logout}><i className="fa-solid fa-right-from-bracket" /> Log out</button>
         </div>
       </div>
     </aside>
@@ -190,17 +199,16 @@ export function JobCards() {
       save={() => { setEditing(null); setMsg('Mechanics updated.'); refreshJobs(); }} />}
     <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
       <input className="grow" placeholder="Search by email, vehicle, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-      <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}>
-        <option value="">All except cancelled</option>{[...STATUSES, 'Cancelled'].map(s => <option key={s}>{s}</option>)}
-      </select>
+      <Select aria-label="Status filter" value={filter.status} onChange={status => setFilter({ ...filter, status })}
+        options={[{ value: '', label: 'All except cancelled' }, ...STATUSES, 'Cancelled']} />
       <button className="btn"><i className="fa-solid fa-filter" /> Filter</button>
     </form>
 
     <div className="table-card">
       <table className="data-table">
-        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Mechanics</th><th>Status</th><th>Payment</th></tr></thead>
+        <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Mechanics</th><th>Status</th><th>Payment</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
-          {rows?.length === 0 && <tr><td colSpan={8} className="center muted">No bookings found.</td></tr>}
+          {rows?.length === 0 && <tr><td colSpan={9} className="center muted">No bookings found.</td></tr>}
           {rows?.map(b => (
             <tr key={b.id} className={b.status === 'Completed' ? 'completed-job' : ''}>
               <td className="mono">#INV-{b.id}</td>
@@ -215,19 +223,19 @@ export function JobCards() {
               <td><div className="job-team">
                 {b.team.map((name, i) => <span className="badge badge-info" key={i}>{name}</span>)}
                 {!b.team.length && <span className="muted small">Unassigned</span>}
-                {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
-                  <button className="btn-sm" onClick={() => setEditing(b)}>
-                    <i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit' : 'Assign'}
-                  </button>}
               </div></td>
               <td>{b.status === 'Completed' ? <span className="badge done"><i className="fa-solid fa-circle-check" /> Completed</span> :
                 b.status === 'Cancelled' ? <span className="badge badge-danger">Cancelled</span> :
-                <select value={b.status} onChange={e => setStatus(b.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select>}</td>
-              <td className="actions">
-                {b.paid_at ? <span className="badge badge-success">Paid</span>
-                  : b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark Paid</button>}
-                <button className="btn-sm icon-only" title="Download invoice" aria-label="Download invoice" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /></button>
-              </td>
+                <Select aria-label={`Status of job ${b.id}`} value={b.status} onChange={s => setStatus(b.id, s)} options={STATUSES} />}</td>
+              <td>{b.paid_at ? <span className="badge badge-success">Paid</span>
+                : b.status === 'Cancelled' ? <span className="muted small">—</span> : <span className="badge badge-warning">Unpaid</span>}</td>
+              <td className="row-actions"><RowMenu label={`Actions for job ${b.id}`}>
+                {!b.paid_at && b.status !== 'Cancelled' &&
+                  <button role="menuitem" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark as paid</button>}
+                {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
+                  <button role="menuitem" onClick={() => setEditing(b)}><i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit mechanics' : 'Assign mechanics'}</button>}
+                <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
+              </RowMenu></td>
             </tr>
           ))}
         </tbody>
@@ -304,13 +312,10 @@ export function AdminServices() {
     </details>
     <div className="toolbar">
       <input type="search" className="grow" aria-label="Search services" placeholder="Search services, models or categories" value={search} onChange={e => setSearch(e.target.value)} />
-      <select aria-label="Vehicle model" value={model} onChange={e => setModel(e.target.value)}>
-        <option value="">All packages</option><option value="*">All vehicles (default)</option>
-        {models.map(m => <option key={m}>{m}</option>)}
-      </select>
-      <select aria-label="Sort services" value={sort} onChange={e => setSort(e.target.value)}>
-        <option value="name">Service A-Z</option><option value="price">Lowest price first</option>
-      </select>
+      <Select searchable aria-label="Vehicle model" value={model} onChange={setModel}
+        options={[{ value: '', label: 'All packages' }, { value: '*', label: 'All vehicles (default)' }, ...models]} />
+      <Select aria-label="Sort services" value={sort} onChange={setSort}
+        options={[{ value: 'name', label: 'Service A-Z' }, { value: 'price', label: 'Lowest price first' }]} />
     </div>
     <p className="muted small">{visible.length} of {list.length} packages. Model prices override matching general services. Customers see packages filtered by vehicle type and fuel.</p>
     <div className="table-card">
@@ -365,10 +370,10 @@ export function AdminMechanics() {
       <h3>Grant Mechanic Portal Access</h3>
       <p className="muted small">The mechanic first registers a normal account; then link it to their mechanic profile here.</p>
       <div className="row">
-        <select name="user_id" required className="grow"><option value="">-- Select User --</option>
-          {data.customers.map(c => <option key={c.id} value={c.id}>{c.email}{c.name ? ` (${c.name})` : ''}</option>)}</select>
-        <select name="mechanic_id" required className="grow"><option value="">-- Mechanic Profile --</option>
-          {data.mechanics.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+        <Select searchable name="user_id" required className="grow" placeholder="Select user"
+          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
+        <Select name="mechanic_id" required className="grow" placeholder="Mechanic profile"
+          options={data.mechanics.map(m => ({ value: m.id, label: m.name }))} />
         <button className="btn"><i className="fa-solid fa-key" /> Grant Access</button>
       </div>
     </form>
@@ -376,8 +381,8 @@ export function AdminMechanics() {
       <h3>Admins</h3>
       <p className="muted small">Promote a registered customer account to admin. They sign in to this admin site with their own password.</p>
       <div className="row">
-        <select name="user_id" required className="grow"><option value="">-- Select User --</option>
-          {data.customers.map(c => <option key={c.id} value={c.id}>{c.email}{c.name ? ` (${c.name})` : ''}</option>)}</select>
+        <Select searchable name="user_id" required className="grow" placeholder="Select user"
+          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
         <button className="btn" onClick={e => !confirm('Give this user full admin access?') && e.preventDefault()}><i className="fa-solid fa-user-shield" /> Make Admin</button>
       </div>
       {data.admins.map(a => (

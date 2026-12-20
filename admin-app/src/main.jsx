@@ -1,3 +1,4 @@
+import { Inventory } from './pages/Inventory';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { configured } from './supabase';
@@ -22,6 +23,7 @@ if (!configured) {
           <Route path="/" element={<Protected roles={['admin', 'staff']}><AdminLayout /></Protected>}>
             <Route index element={<Dashboard />} />
             <Route path="job-cards" element={<JobCards />} />
+            <Route path="inventory" element={<Protected roles={['admin']}><Inventory /></Protected>} />
             <Route path="services" element={<Protected roles={['admin']}><AdminServices /></Protected>} />
             <Route path="mechanics" element={<Protected roles={['admin']}><AdminMechanics /></Protected>} />
             <Route path="calendar" element={<AdminCalendar />} />

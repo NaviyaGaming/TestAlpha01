@@ -1,3 +1,4 @@
+import { mountInventory, InventoryError } from './inventory.js';
 import { quote, bookingItems, presentBooking } from './booking-items.js';
 import { servicesFor, describeService, vehicleError, normalizePlate, plateHelp } from './catalogue.js';
 import express from 'express';
@@ -680,9 +681,11 @@ app.delete('/api/admin/chats/:id', desk, async (req, res) => {
   res.json({ ok: true });
 });
 
+mountInventory(app, admin, getBooking);
+
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 app.use((err, req, res, next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof HttpError || err instanceof InventoryError) return res.status(err.status).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: 'Server error.' });
 });

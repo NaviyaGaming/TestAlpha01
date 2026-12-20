@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
 import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
@@ -11,7 +11,7 @@ const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9
 
 const NAV = [
   ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards'], ['/calendar', 'fa-calendar-days', 'Calendar']]],
-  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
+  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/inventory', 'fa-boxes-stacked', 'Inventory'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
   ['Support', [['/chat', 'fa-comments', 'Messages']]],
 ];
 
@@ -171,6 +171,8 @@ function TeamEditor({ job, close, save }) {
 }
 
 export function JobCards() {
+  const { profile } = useAuth();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(null);
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState({ search: '', status: '' });
@@ -236,6 +238,8 @@ export function JobCards() {
                   <button role="menuitem" onClick={() => markPaid(b.id)}><i className="fa-solid fa-money-bill" /> Mark as paid</button>}
                 {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
                   <button role="menuitem" onClick={() => setEditing(b)}><i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit mechanics' : 'Assign mechanics'}</button>}
+                {profile.role === 'admin' && <button role="menuitem" onClick={() => navigate('/inventory?job=' + b.id)}>
+                  <i className="fa-solid fa-boxes-stacked" /> Job parts</button>}
                 <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
               </RowMenu></td>
             </tr>

@@ -27,7 +27,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
 2. **Env files** (copy each `.env.example` to `.env`)
    - `server/.env`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (secret!), SMTP settings.
    - `client-app/.env` and `admin-app/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key).
-3. **Install & run** (Node 20.6+), each in its own terminal:
+3. **Install & run** (Node 22.13+ (24 recommended)), each in its own terminal:
    ```
    npm run install:all
    npm run dev:server     # API    http://localhost:4100
@@ -84,3 +84,11 @@ The customer list combines general services with matching model packages. Model 
 - Customers can combine services in one booking. The API checks the displayed prices, names and estimates against current packages before saving. Each booking uses one appointment slot and one shared job status.
 - In My Service History, Reschedule is available only for Booked appointments. The API checks the owner, current status and previous slot during the update. Moving the appointment preserves its invoice number and line prices.
 - Existing bookings need no migration. For multiple services, the bookings.est_time text field holds a versioned snapshot of line items. Use bookingItems() for raw database rows and presentBooking() for API responses. Single-service estimates remain plain text.
+
+## Parts inventory
+
+Admins can open **Management > Inventory**. Use **Add part** to record a unique SKU, shelf, supplier, unit cost, selling price, opening quantity and reorder threshold. Quantities are whole units. Each package size should have its own SKU. The low-stock count excludes zero balances, which appear under Out of stock.
+
+Use **Receive** for deliveries or **Issue** to deduct stock. From Job Cards, choose **Job parts** in the row menu to prefill the job number and view its history. Issuing to a completed or cancelled job is blocked. Choose **Return from job** to put unused parts back. Changing a booking status does not change stock or customer charges. Use **Correct count** with a reason for physical discrepancies. Empty parts can be archived and restored.
+
+The server saves stock and its movement log in SQLite at `server/data/inventory.sqlite` using Node's built-in SQLite module. No Supabase migration is required. All clients pointing to one API use this file. Separate servers, clones and Supabase backups do not share it. For deployment, use one API instance and set `INVENTORY_DB` to an absolute file path on a persistent volume. Use a separate file per shop. Back up the database with the API stopped. CSV export covers the part list, including archived items, and does not contain movement history.

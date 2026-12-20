@@ -19,11 +19,11 @@ if (!configured) {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/jobs" element={<Protected roles={['mechanic']}><Mechanic /></Protected>} />
-          <Route path="/" element={<Protected roles={['admin']}><AdminLayout /></Protected>}>
+          <Route path="/" element={<Protected roles={['admin', 'staff']}><AdminLayout /></Protected>}>
             <Route index element={<Dashboard />} />
             <Route path="job-cards" element={<JobCards />} />
-            <Route path="services" element={<AdminServices />} />
-            <Route path="mechanics" element={<AdminMechanics />} />
+            <Route path="services" element={<Protected roles={['admin']}><AdminServices /></Protected>} />
+            <Route path="mechanics" element={<Protected roles={['admin']}><AdminMechanics /></Protected>} />
             <Route path="calendar" element={<AdminCalendar />} />
             <Route path="chat" element={<AdminChat />} />
           </Route>

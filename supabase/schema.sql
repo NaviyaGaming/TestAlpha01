@@ -17,7 +17,7 @@ create table public.profiles (
   name text,
   phone text,
   address text,
-  role text not null default 'customer' check (role in ('customer', 'mechanic', 'admin')),
+  role text not null default 'customer' check (role in ('customer', 'mechanic', 'staff', 'admin')),
   mechanic_id bigint references public.mechanics on delete set null,
   created_at timestamptz not null default now()
 );

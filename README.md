@@ -60,6 +60,10 @@ Run the API with `npm --prefix server start`. In `server/.env` set `APP_URL` (cu
 ## Booking statuses
 
 `Booked → Vehicle Received → Awaiting Parts → In Progress → Ready for Pickup → Completed` (or `Cancelled`).
+## Front-desk staff
+
+Run [005_staff_role.sql](supabase/migrations/005_staff_role.sql) once on an existing database (new installs get it from schema.sql). The new staff member registers a normal account; an admin then adds them under Staff > Front-desk Staff. Staff sign in at the staff site and can use the dashboard (no revenue), job cards, payments, calendar and messages. Services, staff management and CSV export stay admin-only.
+
 ## Staff job cards
 
 Open **Job Cards** to search jobs, change status or manage payments. Use **Export CSV** under **Most Popular Services** on the Dashboard to download all bookings except cancelled ones. Completed rows have a green check. **Services** lists packages alphabetically with model, search and price controls.

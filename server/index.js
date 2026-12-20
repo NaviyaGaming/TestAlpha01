@@ -76,6 +76,8 @@ async function auth(req, res, next) {
 const role = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'Access denied.' });
 const admin = [auth, role('admin')];
+// Front-desk staff: bookings, status, payments, calendar and chat; no services, staff or revenue.
+const desk = [auth, role('admin', 'staff')];
 
 async function getBooking(id) {
   const b = must(await db.from('bookings').select('*, profiles(name, email, phone)').eq('id', id).maybeSingle());
@@ -265,7 +267,7 @@ app.post('/api/bookings/:id/rating', auth, async (req, res) => {
 
 app.get('/api/bookings/:id/invoice', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
-  if (b.user_id !== req.user.id && req.user.role !== 'admin') fail(404, 'Invoice not found.');
+  if (b.user_id !== req.user.id && !['admin', 'staff'].includes(req.user.role)) fail(404, 'Invoice not found.');
   const pdf = await invoicePdf(b, b.profiles);
   res.type('pdf').attachment(`TorquePoint-Invoice-${b.id}.pdf`).send(pdf);
 });
@@ -313,10 +315,10 @@ async function updateJob(b, fields) {
   return must(result);
 }
 
-app.get('/api/admin/team', admin, async (req, res) =>
+app.get('/api/admin/team', desk, async (req, res) =>
   res.json(must(await db.from('mechanics').select('id,name,is_available').order('name'))));
 
-app.patch('/api/admin/bookings/:id/mechanics', admin, async (req, res) => {
+app.patch('/api/admin/bookings/:id/mechanics', desk, async (req, res) => {
   const b = await getBooking(req.params.id);
   const ids = req.body?.ids;
   if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0) || new Set(ids).size !== ids.length)
@@ -339,7 +341,7 @@ app.patch('/api/admin/bookings/:id/mechanics', admin, async (req, res) => {
   res.json({ message: 'Mechanics updated.' });
 });
 
-app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (req, res) => {
+app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), async (req, res) => {
   const status = req.body.status;
   if (!STATUSES.includes(status)) fail(400, 'Invalid status.');
   const b = await getBooking(req.params.id);
@@ -403,7 +405,7 @@ app.get('/api/mechanic/jobs', auth, role('mechanic'), async (req, res) => {
 });
 
 // ---------- admin ----------
-app.post('/api/admin/bookings/:id/paid', admin, async (req, res) => {
+app.post('/api/admin/bookings/:id/paid', desk, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
   if (b.paid_at) fail(400, 'Already marked as paid.');
@@ -428,7 +430,7 @@ async function adminBookings({ search = '', status = '' }) {
     (!s || [b.profiles?.email, b.vehicle_details, b.vehicles?.plate_no, b.service_name, `inv-${b.id}`, String(b.id)].some(x => x?.toLowerCase().includes(s))));
 }
 
-app.get('/api/admin/bookings', admin, async (req, res) => res.json(await adminBookings(req.query)));
+app.get('/api/admin/bookings', desk, async (req, res) => res.json(await adminBookings(req.query)));
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [
@@ -438,7 +440,7 @@ app.get('/api/admin/export.csv', admin, async (req, res) => {
     .send(toCsv([['Job ID', 'Customer Email', 'Vehicle', 'Service', 'Est. Time', 'Price', 'Status', 'Payment', 'Date', 'Time', 'Mechanic', 'Created'], ...rows]));
 });
 
-app.get('/api/admin/dashboard', admin, async (req, res) => {
+app.get('/api/admin/dashboard', desk, async (req, res) => {
   const [all, mechanics, ratings] = (await Promise.all([
     db.from('bookings').select('service_name, est_time, price, status, paid_at').neq('status', 'Cancelled'),
     db.from('mechanics').select('*').order('id'),
@@ -457,10 +459,8 @@ app.get('/api/admin/dashboard', admin, async (req, res) => {
     } else unpaid++;
     for (const item of bookingItems(b)) popular[item.service_name] = (popular[item.service_name] || 0) + 1;
   }
-  res.json({
-    totalBookings: all.length, totalRevenue, unpaid, revenue, popular,
-    mechanics, ratings,
-  });
+  const stats = { totalBookings: all.length, unpaid, popular, mechanics, ratings };
+  res.json(req.user.role === 'admin' ? { ...stats, totalRevenue, revenue } : stats);
 });
 
 app.get('/api/admin/services', admin, async (req, res) =>
@@ -497,12 +497,42 @@ app.delete('/api/admin/services/:id', admin, async (req, res) => {
 });
 
 app.get('/api/admin/mechanics', admin, async (req, res) => {
-  const [mechanics, customers, admins] = (await Promise.all([
+  const [mechanics, customers, admins, staff] = (await Promise.all([
     db.from('mechanics').select('*, profiles(id, email)').order('id'),
     db.from('profiles').select('id, email, name').eq('role', 'customer').order('email'),
     db.from('profiles').select('id, email, name').eq('role', 'admin').order('email'),
+    db.from('profiles').select('id, email, name, phone').eq('role', 'staff').order('email'),
   ])).map(must);
-  res.json({ mechanics, customers, admins });
+  res.json({ mechanics, customers, admins, staff });
+});
+
+// Give a registered customer account front-desk access, optionally filling in their details.
+app.post('/api/admin/staff', admin, async (req, res) => {
+  const fields = { role: 'staff' };
+  const name = clean(req.body.name, 100), phone = clean(req.body.phone, 30);
+  if (name) fields.name = name;
+  if (phone) fields.phone = phone;
+  const { data, error } = await db.from('profiles').update(fields).eq('id', req.body.user_id).eq('role', 'customer').select('email');
+  if (error?.code === '23514') fail(400, 'Run supabase/migrations/005_staff_role.sql first.');
+  if (error) throw error;
+  if (!data.length) fail(400, 'Pick a registered customer account.');
+  forgetProfiles();
+  res.json({ message: `${data[0].email} is now front-desk staff.` });
+});
+
+app.patch('/api/admin/staff/:id', admin, async (req, res) => {
+  const done = must(await db.from('profiles').update({ name: clean(req.body.name, 100), phone: clean(req.body.phone, 30) })
+    .eq('id', req.params.id).eq('role', 'staff').select('email'));
+  if (!done.length) fail(404, 'Staff member not found.');
+  forgetProfiles();
+  res.json({ message: `Updated ${done[0].email}.` });
+});
+
+app.delete('/api/admin/staff/:id', admin, async (req, res) => {
+  const done = must(await db.from('profiles').update({ role: 'customer' }).eq('id', req.params.id).eq('role', 'staff').select('email'));
+  if (!done.length) fail(404, 'Staff member not found.');
+  forgetProfiles();
+  res.json({ message: `${done[0].email} no longer has staff access.` });
 });
 
 app.post('/api/admin/admins', admin, async (req, res) => {
@@ -553,7 +583,7 @@ app.delete('/api/admin/mechanics/:id', admin, async (req, res) => {
   res.json({ message: 'Mechanic removed.' });
 });
 
-app.get('/api/admin/calendar', admin, async (req, res) => {
+app.get('/api/admin/calendar', desk, async (req, res) => {
   const [from, to] = monthRange(req.query.month) || fail(400, 'month must be YYYY-MM');
   const [bookings, blocked] = (await Promise.all([
     db.from('bookings').select('id, booking_date, booking_time, status').neq('status', 'Cancelled').gte('booking_date', from).lt('booking_date', to),
@@ -562,7 +592,7 @@ app.get('/api/admin/calendar', admin, async (req, res) => {
   res.json({ bookings, blocked });
 });
 
-app.post('/api/admin/blocked', admin, async (req, res) => {
+app.post('/api/admin/blocked', desk, async (req, res) => {
   const date = String(req.body.date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Pick a date.');
   const { error } = await db.from('blocked_dates').insert({ date, reason: clean(req.body.reason, 100) || 'Holiday/Closed' });
@@ -571,7 +601,7 @@ app.post('/api/admin/blocked', admin, async (req, res) => {
   res.status(201).json({ ok: true });
 });
 
-app.delete('/api/admin/blocked/:id', admin, async (req, res) => {
+app.delete('/api/admin/blocked/:id', desk, async (req, res) => {
   must(await db.from('blocked_dates').delete().eq('id', req.params.id));
   res.json({ ok: true });
 });
@@ -618,10 +648,10 @@ app.post('/api/chat/:token', rateLimit(30, 10 * 60e3), async (req, res) => {
   res.status(201).json({ ok: true });
 });
 
-app.get('/api/admin/chats', admin, async (req, res) =>
+app.get('/api/admin/chats', desk, async (req, res) =>
   res.json(must(await db.from('chat_overview').select('*').order('last_activity', { ascending: false }).limit(100))));
 
-app.get('/api/admin/chats/:id', admin, async (req, res) => {
+app.get('/api/admin/chats/:id', desk, async (req, res) => {
   const id = parseInt(req.params.id) || fail(404, 'Chat not found.');
   const [s, messages] = await Promise.all([
     db.from('chat_overview').select('*').eq('id', id).maybeSingle().then(must),
@@ -631,7 +661,7 @@ app.get('/api/admin/chats/:id', admin, async (req, res) => {
   res.json({ ...(s || fail(404, 'Chat not found.')), messages });
 });
 
-app.post('/api/admin/chats/:id', admin, async (req, res) => {
+app.post('/api/admin/chats/:id', desk, async (req, res) => {
   const message = clean(req.body.message, 2000) || fail(422, 'Message is empty.');
   (await Promise.all([
     db.from('chat_messages').insert({ session_id: req.params.id, sender: 'admin', message, is_read: true }),
@@ -640,12 +670,12 @@ app.post('/api/admin/chats/:id', admin, async (req, res) => {
   res.status(201).json({ ok: true });
 });
 
-app.patch('/api/admin/chats/:id', admin, async (req, res) => {
+app.patch('/api/admin/chats/:id', desk, async (req, res) => {
   must(await db.from('chat_sessions').update({ status: req.body.status === 'closed' ? 'closed' : 'open' }).eq('id', req.params.id));
   res.json({ ok: true });
 });
 
-app.delete('/api/admin/chats/:id', admin, async (req, res) => {
+app.delete('/api/admin/chats/:id', desk, async (req, res) => {
   must(await db.from('chat_sessions').delete().eq('id', req.params.id)); // messages cascade
   res.json({ ok: true });
 });

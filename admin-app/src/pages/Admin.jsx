@@ -11,12 +11,13 @@ const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9
 
 const NAV = [
   ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards'], ['/calendar', 'fa-calendar-days', 'Calendar']]],
-  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/mechanics', 'fa-users', 'Staff']]],
+  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
   ['Support', [['/chat', 'fa-comments', 'Messages']]],
 ];
 
 export function AdminLayout() {
   const { profile, logout } = useAuth();
+  const isAdmin = profile.role === 'admin';
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
   useEffect(() => {
     if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
@@ -25,9 +26,9 @@ export function AdminLayout() {
 
   return <div className="admin-shell">
     <aside className="side-nav">
-      <Brand to="/" suffix="Admin" />
+      <Brand to="/" suffix={isAdmin ? 'Admin' : 'Staff'} />
       <nav>
-        {NAV.map(([group, links]) => <div key={group} className="side-group">
+        {NAV.filter(([, , only]) => !only || only === profile.role).map(([group, links]) => <div key={group} className="side-group">
           <div className="side-label">{group}</div>
           {links.map(([to, icon, label]) => <NavLink key={to} to={to} end={to === '/'}><i className={'fa-solid ' + icon} /> {label}</NavLink>)}
         </div>)}
@@ -35,7 +36,7 @@ export function AdminLayout() {
       <div className="side-foot">
         <div className="side-user">
           <span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>
-          <div><strong>{profile.name || 'Admin'}</strong><div className="muted small">{profile.email}</div></div>
+          <div><strong>{profile.name || (isAdmin ? 'Admin' : 'Staff')}</strong><div className="muted small">{profile.email}</div></div>
         </div>
         <div className="row">
           <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
@@ -69,6 +70,7 @@ function TeamStatus({ mechanics }) {
 }
 
 export function Dashboard() {
+  const isAdmin = useAuth().profile.role === 'admin';
   const [stats, setStats] = useState(null);
   const [toast, setMsg] = useMsg();
   useEffect(() => { api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message)); }, []);
@@ -81,29 +83,29 @@ export function Dashboard() {
 
     <div className="stats-grid">
       <div className="card stat-card"><i className="fa-solid fa-car-side" /><div className="stat-label">TOTAL BOOKINGS</div><div className="stat-value">{stats.totalBookings}</div></div>
-      <div className="card stat-card"><i className="fa-solid fa-arrow-trend-up success" /><div className="stat-label">REVENUE (PAID)</div><div className="stat-value">{money(stats.totalRevenue)}</div></div>
+      {isAdmin && <div className="card stat-card"><i className="fa-solid fa-arrow-trend-up success" /><div className="stat-label">REVENUE (PAID)</div><div className="stat-value">{money(stats.totalRevenue)}</div></div>}
       <div className="card stat-card"><i className="fa-solid fa-hourglass-half warning" /><div className="stat-label">UNPAID BOOKINGS</div><div className="stat-value">{stats.unpaid}</div></div>
     </div>
 
     <div className="charts-grid">
-      <div className="card"><h3>Revenue (Last 7 Days)</h3>
+      {isAdmin && <div className="card"><h3>Revenue (Last 7 Days)</h3>
         <ChartBox config={{
           type: 'bar',
           data: { labels: Object.keys(stats.revenue).map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })),
             datasets: [{ label: 'Revenue (Rs.)', data: Object.values(stats.revenue), backgroundColor: 'rgba(0,82,204,0.6)', borderRadius: 4 }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
         }} />
-      </div>
+      </div>}
       <div className="card popular-services"><h3>Most Popular Services</h3>
         <ChartBox config={{
           type: 'pie',
           data: { labels: Object.keys(stats.popular), datasets: [{ data: Object.values(stats.popular), backgroundColor: PALETTE }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
         }} />
-        <button type="button" className="btn btn-outline" title="Export all bookings except cancelled"
+        {isAdmin && <button type="button" className="btn btn-outline" title="Export all bookings except cancelled"
           onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(e => setMsg(e.message))}>
           <i className="fa-solid fa-file-csv" /> Export CSV
-        </button>
+        </button>}
       </div>
     </div>
 
@@ -327,8 +329,10 @@ export function AdminServices() {
           <tr key={s.id}>
             <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}<div className="muted small">{s.category}</div></td>
             <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
-            <td><div className="row"><button className="btn-sm" disabled={saving} onClick={() => openEditor(s)}><i className="fa-solid fa-pen" /> Edit</button>
-              <button className="btn-sm danger icon-only" onClick={() => remove(s)} title="Delete service" aria-label="Delete service"><i className="fa-solid fa-trash" /></button></div></td>
+            <td className="row-actions"><RowMenu label={`Actions for ${s.service_name}`}>
+              <button role="menuitem" disabled={saving} onClick={() => openEditor(s)}><i className="fa-solid fa-pen" /> Edit</button>
+              <button role="menuitem" className="danger" onClick={() => remove(s)}><i className="fa-solid fa-trash" /> Delete</button>
+            </RowMenu></td>
           </tr>
         ))}</tbody>
       </table>
@@ -338,7 +342,7 @@ export function AdminServices() {
 
 export function AdminMechanics() {
   const { profile } = useAuth();
-  const [data, setData] = useState({ mechanics: [], customers: [], admins: [] });
+  const [data, setData] = useState({ mechanics: [], customers: [], admins: [], staff: [] });
   const [toast, setMsg] = useMsg();
   const load = () => api('/admin/mechanics').then(setData).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, []);
@@ -352,6 +356,14 @@ export function AdminMechanics() {
   async function removeAdmin(a) {
     if (!confirm(`Remove admin access from ${a.email}? They become a normal customer account.`)) return;
     try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
+  }
+
+  async function editStaff(st) {
+    const name = prompt(`Name for ${st.email}`, st.name || '');
+    if (name === null) return;
+    const phone = prompt(`Phone for ${st.email}`, st.phone || '');
+    if (phone === null) return;
+    try { setMsg((await api(`/admin/staff/${st.id}`, { method: 'PATCH', body: { name, phone } })).message); load(); } catch (err) { setMsg(err.message); }
   }
 
   async function del(path, question) {
@@ -390,6 +402,28 @@ export function AdminMechanics() {
           <span><i className="fa-solid fa-user-shield muted" /> {a.email}{a.name ? <span className="muted small"> ({a.name})</span> : ''}</span>
           {a.id === profile.id ? <span className="muted small">You</span> :
             <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)} title="Remove admin access" aria-label="Remove admin access"><i className="fa-solid fa-user-minus" /></button>}
+        </div>
+      ))}
+    </form>
+    <form className="card stack" onSubmit={submit('/admin/staff')}>
+      <h3>Front-desk Staff</h3>
+      <p className="muted small">Staff sign in here with their own account and can manage job cards, payments, the calendar and messages. They cannot see revenue, services or this page.</p>
+      <div className="row">
+        <Select searchable name="user_id" required className="grow" placeholder="Select user"
+          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
+        <input name="name" maxLength={100} placeholder="Full name (optional)" />
+        <input name="phone" type="tel" maxLength={30} placeholder="Phone (optional)" />
+        <button className="btn"><i className="fa-solid fa-id-badge" /> Add Staff</button>
+      </div>
+      {data.staff.length === 0 && <p className="muted small">No staff yet.</p>}
+      {data.staff.map(st => (
+        <div key={st.id} className="row between list-row">
+          <span><i className="fa-solid fa-id-badge muted" /> {st.name || st.email}
+            <span className="muted small"> {st.name ? st.email : ''}{st.phone ? ` · ${st.phone}` : ''}</span></span>
+          <span className="row">
+            <button type="button" className="btn-sm icon-only" onClick={() => editStaff(st)} title="Edit details" aria-label={`Edit ${st.email}`}><i className="fa-solid fa-pen" /></button>
+            <button type="button" className="btn-sm danger icon-only" onClick={() => del(`/admin/staff/${st.id}`, `Remove staff access from ${st.email}? They become a normal customer account.`)} title="Remove staff access" aria-label={`Remove staff access from ${st.email}`}><i className="fa-solid fa-user-minus" /></button>
+          </span>
         </div>
       ))}
     </form>

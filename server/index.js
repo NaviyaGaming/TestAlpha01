@@ -1,11 +1,11 @@
 import { quote, bookingItems, presentBooking } from './booking-items.js';
-import { servicesFor, describeService } from './catalogue.js';
+import { servicesFor, describeService, vehicleError, normalizePlate, plateHelp } from './catalogue.js';
 import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import {
   SLOTS, STATUSES, MECHANIC_STATUSES, CANCELLABLE, NEEDS_MECHANIC,
-  dateError, nextServiceMileage, money, toCsv, clean, monthRange, slotStarted,
+  dateError, nextServiceMileage, money, toCsv, clean, monthRange, slotStarted, today,
 } from './logic.js';
 import { invoicePdf, sendMail, esc } from './docs.js';
 
@@ -98,25 +98,38 @@ app.put('/api/me', auth, async (req, res) => {
 function vehicleFields(body) {
   const v = {
     type: clean(body.type, 20), make: clean(body.make, 60), model: clean(body.model, 60),
-    year: parseInt(body.year), plate_no: clean(body.plate_no, 20).toUpperCase(),
+    year: parseInt(body.year), plate_no: normalizePlate(clean(body.plate_no, 20)),
     vin: clean(body.vin, 30) || null, color: clean(body.color, 30) || null,
     fuel: clean(body.fuel, 20) || null, transmission: clean(body.transmission, 20) || null,
     mileage: Math.max(0, parseInt(body.mileage) || 0), notes: clean(body.notes, 2000) || null,
   };
   if (!v.type || !v.make || !v.model) fail(400, 'Please select vehicle type, make and model.');
-  if (!(v.year >= 1950 && v.year <= 2100)) fail(400, 'Please select a valid year.');
-  if (!v.plate_no) fail(400, 'Registration (plate) number is required.');
+  const problem = vehicleError(v);
+  if (problem) fail(400, problem);
+  if (!v.plate_no) fail(400, plateHelp);
   return v;
+}
+
+// One customer shouldn't save the same plate twice.
+async function checkPlate(userId, plate, id) {
+  let q = db.from('vehicles').select('id').eq('user_id', userId).eq('plate_no', plate);
+  if (id) q = q.neq('id', id);
+  if (must(await q).length) fail(409, `${plate} is already in your garage.`);
 }
 
 app.get('/api/me/vehicles', auth, async (req, res) =>
   res.json(must(await db.from('vehicles').select('*').eq('user_id', req.user.id).order('created_at'))));
 
-app.post('/api/me/vehicles', auth, async (req, res) =>
-  res.status(201).json(must(await db.from('vehicles').insert({ ...vehicleFields(req.body), user_id: req.user.id }).select().single())));
+app.post('/api/me/vehicles', auth, async (req, res) => {
+  const v = vehicleFields(req.body);
+  await checkPlate(req.user.id, v.plate_no);
+  res.status(201).json(must(await db.from('vehicles').insert({ ...v, user_id: req.user.id }).select().single()));
+});
 
 app.put('/api/me/vehicles/:id', auth, async (req, res) => {
-  const v = must(await db.from('vehicles').update(vehicleFields(req.body))
+  const fields = vehicleFields(req.body);
+  await checkPlate(req.user.id, fields.plate_no, req.params.id);
+  const v = must(await db.from('vehicles').update(fields)
     .eq('id', req.params.id).eq('user_id', req.user.id).select().maybeSingle());
   res.json(v || fail(404, 'Vehicle not found.'));
 });
@@ -128,10 +141,11 @@ app.delete('/api/me/vehicles/:id', auth, async (req, res) => {
 
 // ---------- catalogue & availability ----------
 app.get('/api/services', auth, async (req, res) => {
+  const spec = { model: clean(req.query.model, 60), type: clean(req.query.type, 20), fuel: clean(req.query.fuel, 20) };
+  const problem = vehicleError(spec);
+  if (problem) fail(400, problem);
   const rows = must(await db.from('service_packages').select('*').order('id'));
-  res.json(servicesFor(rows, {
-    model: clean(req.query.model, 60), type: clean(req.query.type, 20), fuel: clean(req.query.fuel, 20),
-  }));
+  res.json(servicesFor(rows, spec));
 });
 
 // Slots taken + blocked dates for one month (YYYY-MM).
@@ -181,6 +195,12 @@ app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
 app.post('/api/bookings', auth, async (req, res) => {
   const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
   const vehicleDetails = clean(vehicle, 250) || fail(400, 'Vehicle details are required.');
+  const spec = { type: clean(req.body.spec?.type, 20), model: clean(req.body.spec?.model, 60), fuel: clean(req.body.spec?.fuel, 20) };
+  const problem = vehicleError(spec);
+  if (problem) fail(400, problem);
+  if (!normalizePlate(req.body.spec?.plate)) fail(400, plateHelp);
+  const km = Number(mileage);
+  if (mileage === '' || mileage == null || !Number.isSafeInteger(km) || km < 0) fail(400, 'Please enter the current mileage.');
   validateSlot(date, time);
   const ids = req.body.service_ids ?? [service_id];
   if (!Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0) ||
@@ -193,6 +213,9 @@ app.post('/api/bookings', auth, async (req, res) => {
   const saved = vehicle_id ? savedRow || fail(400, 'Unknown vehicle.') : null;
   if (blockedRows.length) fail(400, 'The service center is closed that day.');
   if (packages.length !== ids.length) fail(409, 'Service unavailable. Please select services again.');
+  const fits = new Set(servicesFor(packages, spec).map(s => s.id));
+  if (!ids.every(id => fits.has(id))) fail(400, 'A selected service is not available for this vehicle.');
+  if (saved && km < saved.mileage) fail(400, `Mileage cannot be lower than the last recorded ${saved.mileage} km.`);
   const byId = new Map(packages.map(s => [s.id, s]));
   const items = ids.map(id => byId.get(id));
   if (req.body.service_ids && items.some((s, i) => {
@@ -204,7 +227,7 @@ app.post('/api/bookings', auth, async (req, res) => {
 
   const { data, error } = await db.from('bookings').insert({
     user_id: req.user.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
-    price: pkg.price, vehicle_mileage: Math.max(0, parseInt(mileage) || 0), booking_date: date, booking_time: time,
+    price: pkg.price, vehicle_mileage: km, booking_date: date, booking_time: time,
   }).select().single();
   if (error?.code === '23505') fail(409, 'Sorry, that slot was just taken. Please pick another.');
   if (error) throw error;
@@ -323,6 +346,8 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'mechanic'), async (re
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
   if (b.status === 'Completed') fail(400, 'This job is already completed and can no longer be changed.');
   if (status === b.status) fail(400, `The job is already '${status}'.`);
+  if (status !== 'Booked' && b.booking_date > today())
+    fail(400, `This appointment is on ${b.booking_date}. Work can only be recorded from that day.`);
   if (req.user.role === 'mechanic') {
     if (!req.user.mechanic_id || !teamIds(b).includes(req.user.mechanic_id)) fail(403, 'This job is not assigned to you.');
     if (!MECHANIC_STATUSES.includes(status)) fail(403, `Mechanics can only set: ${MECHANIC_STATUSES.join(', ')}.`);

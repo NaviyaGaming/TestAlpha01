@@ -13,27 +13,44 @@ export function Brand({ to = '/', suffix }) {
   );
 }
 
+const NAV = [['/services', 'fa-wrench', 'Book Service'], ['/garage', 'fa-warehouse', 'My Garage'], ['/history', 'fa-clock-rotate-left', 'History']];
+
 export function Header() {
   const { profile, logout } = useAuth();
   const nav = useNavigate();
+  const [menu, setMenu] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!menu) return;
+    const down = e => !box.current.contains(e.target) && setMenu(false);
+    const esc = e => e.key === 'Escape' && setMenu(false);
+    addEventListener('pointerdown', down); addEventListener('keydown', esc);
+    return () => { removeEventListener('pointerdown', down); removeEventListener('keydown', esc); };
+  }, [menu]);
+  const name = profile && (profile.name || profile.email.split('@')[0]);
+
   return (
     <header className="top-header">
       <div className="header-inner">
         <Brand />
         {profile ? <>
-          <nav className="nav">
-            <NavLink to="/services"><i className="fa-solid fa-wrench" /> Book Service</NavLink>
-            <NavLink to="/garage"><i className="fa-solid fa-warehouse" /> My Garage</NavLink>
-            <NavLink to="/history"><i className="fa-solid fa-clock-rotate-left" /> History</NavLink>
+          <nav className="nav" aria-label="Main">
+            {NAV.map(([to, icon, label]) => <NavLink key={to} to={to}><i className={'fa-solid ' + icon} aria-hidden="true" /><span>{label}</span></NavLink>)}
           </nav>
-          <div className="user-menu">
-            <NavLink to="/profile" className="user-chip" title={profile.email}>
+          <div className="account" ref={box}>
+            <button className="account-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
               <span className="avatar">{initials(profile.name || profile.email)}</span>
-              <span className="user-name">{(profile.name || profile.email).split(/[ @]/)[0]}</span>
-            </NavLink>
-            <button className="logout-btn" onClick={async () => { await logout(); nav('/'); }} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
+              <span className="account-name">{name.split(' ')[0]}</span>
+              <i className="fa-solid fa-chevron-down" aria-hidden="true" />
+            </button>
+            {menu && <div className="account-menu" role="menu">
+              <div className="account-head"><strong>{name}</strong><span className="muted small">{profile.email}</span></div>
+              <Link role="menuitem" to="/profile" onClick={() => setMenu(false)}><i className="fa-regular fa-user" /> My Profile</Link>
+              <Link role="menuitem" to="/garage" onClick={() => setMenu(false)}><i className="fa-solid fa-warehouse" /> My Garage</Link>
+              <button role="menuitem" className="danger" onClick={async () => { await logout(); nav('/'); }}><i className="fa-solid fa-right-from-bracket" /> Log out</button>
+            </div>}
           </div>
-        </> : <Link to="/login" className="btn">Login</Link>}
+        </> : <Link to="/login" className="btn header-login">Login</Link>}
       </div>
     </header>
   );

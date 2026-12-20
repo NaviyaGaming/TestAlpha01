@@ -2,64 +2,64 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
-import { vehicleTypes, makesFor, modelsFor } from '../vehicles';
+import { vehicleTypes, makesFor, modelsFor, fuels, fuelsFor, vehicleProblem, normalizePlate, yearsFor } from '../vehicles';
 import { SLOTS, STATUSES, money, fmtDate, localDate, initials } from '../lib';
 import { Header, ChatWidget, MonthCalendar, usePoll } from '../components';
+import { Select } from '../select';
+import { RowMenu } from '../rowmenu';
 
 const Page = ({ children, className = '' }) => <><Header /><main className={`container ${className}`}>{children}</main><ChatWidget /></>;
 // ratings.booking_id is unique, so Supabase embeds the rating as an object (or null).
 const rated = b => Boolean(Array.isArray(b.ratings) ? b.ratings.length : b.ratings);
 const invoice = id => download(`/bookings/${id}/invoice`, `TorquePoint-Invoice-${id}.pdf`);
 
-const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Plug-in hybrid', 'Electric', 'LPG', 'CNG', 'Hydrogen', 'Flex fuel', 'Biodiesel', 'Other'];
+// Changing type/make/model clears what depends on it and picks the fuel when the model only has one.
+const RESET = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] };
+function updateVehicle(prev, key, value) {
+  const next = { ...prev, [key]: value, ...Object.fromEntries((RESET[key] || []).map(k => [k, ''])) };
+  const allowed = RESET[key] && fuelsFor(next.make, next.model);
+  if (allowed && !allowed.includes(next.fuel)) next.fuel = allowed.length === 1 ? allowed[0] : '';
+  return next;
+}
+
+const typeLabel = t => (t === 'suv' ? 'SUV' : t[0].toUpperCase() + t.slice(1));
+const colors = ['White', 'Pearl White', 'Black', 'Silver', 'Gray', 'Blue', 'Red', 'Green', 'Brown', 'Beige', 'Gold', 'Orange', 'Yellow', 'Purple', 'Maroon'];
 
 function VehicleFields({ value: v, change }) {
-  const custom = v.type && !vehicleTypes.includes(v.type);
   return <>
-    <div className={'filter-box vehicle-fields' + (custom || v.type === 'Other' ? ' custom-type' : '')}>
+    <div className="filter-box vehicle-fields">
       <label>Vehicle type
-        <select required value={custom ? 'Other' : v.type} onChange={e => change('type', e.target.value)}>
-          <option value="">Select type</option>
-          {vehicleTypes.map(t => <option key={t} value={t}>{t === 'suv' ? 'SUV' : t[0].toUpperCase() + t.slice(1)}</option>)}
-        </select>
+        <Select required placeholder="Select type" value={vehicleTypes.includes(v.type) ? v.type : ''} onChange={t => change('type', t)}
+          options={vehicleTypes.map(t => ({ value: t, label: typeLabel(t) }))} />
       </label>
-      {(custom || v.type === 'Other') && <label>Other vehicle type
-        <input maxLength={20} placeholder="Enter type" value={custom ? v.type : ''} onChange={e => change('type', e.target.value || 'Other')} />
-      </label>}
       <label>Make
-        <input required list="vehicle-makes" maxLength={60} disabled={!v.type} value={v.make} placeholder="Search or enter make" onChange={e => change('make', e.target.value)} />
-        <datalist id="vehicle-makes">{makesFor(v.type).map(m => <option key={m} value={m} />)}</datalist>
+        <Select allowCustom required maxLength={60} disabled={!v.type} value={v.make} placeholder={v.type ? 'Search or enter make' : 'Choose a type first'}
+          options={makesFor(v.type)} onChange={m => change('make', m)} />
       </label>
       <label>Model
-        <input required list="vehicle-models" maxLength={60} disabled={!v.make.trim()} value={v.model} placeholder="Search or enter model" onChange={e => change('model', e.target.value)} />
-        <datalist id="vehicle-models">{modelsFor(v.type, v.make).map(m => <option key={m} value={m} />)}</datalist>
+        <Select allowCustom required maxLength={60} disabled={!v.make.trim()} value={v.model} placeholder={v.make.trim() ? 'Search or enter model' : 'Choose a make first'}
+          options={modelsFor(v.type, v.make)} onChange={m => change('model', m)} />
       </label>
       <label>Year
-        <input required type="number" min="1950" max="2100" placeholder="e.g. 2024" value={v.year} onChange={e => change('year', e.target.value)} />
+        <Select searchable required disabled={!v.model.trim()} value={v.year} placeholder={v.model.trim() ? 'Select year' : 'Choose a model first'}
+          options={yearsFor(v.make, v.model)} onChange={y => change('year', y)} />
       </label>
       <label>Mileage (km)
-        <input type="number" min="0" placeholder="e.g. 45000" value={v.mileage} onChange={e => change('mileage', e.target.value)} />
+        <input required type="number" min={0} placeholder="e.g. 45000" value={v.mileage} onChange={e => change('mileage', e.target.value)} />
       </label>
     </div>
     <section className="registration-fields">
       <h3>Registration, fuel &amp; color</h3>
       <div className="filter-box">
         <label>Number plate
-          <input required maxLength={20} placeholder="e.g. CAB-1234" value={v.plate_no || ''} onChange={e => change('plate_no', e.target.value.toUpperCase())} />
+          <input required maxLength={20} placeholder="e.g. CAB-1234 or WP CAB-1234" value={v.plate_no || ''} onChange={e => change('plate_no', e.target.value.toUpperCase())} />
         </label>
         <label>Vehicle color (optional)
-          <input list="vehicle-colors" maxLength={30} placeholder="Select or enter a color"
-            value={v.color ?? ''} onChange={e => change('color', e.target.value)} />
-          <datalist id="vehicle-colors">
-            {['White', 'Pearl White', 'Black', 'Silver', 'Gray', 'Blue', 'Red', 'Green', 'Brown', 'Beige', 'Gold', 'Orange', 'Yellow', 'Purple', 'Maroon'].map(color =>
-              <option key={color} value={color} />)}
-          </datalist>
+          <Select allowCustom maxLength={30} placeholder="Select or enter a color" value={v.color ?? ''} onChange={c => change('color', c)} options={colors} />
         </label>
         <label>Fuel type
-          <select required value={v.fuel || ''} onChange={e => change('fuel', e.target.value)}>
-            <option value="">Select fuel type</option>
-            {[...new Set([...fuels, v.fuel].filter(Boolean))].map(f => <option key={f}>{f}</option>)}
-          </select>
+          <Select required placeholder="Select fuel type" value={v.fuel || ''} onChange={f => change('fuel', f)}
+            options={fuelsFor(v.make, v.model) || [...new Set([...fuels, v.fuel].filter(Boolean))]} />
         </label>
       </div>
     </section>
@@ -71,7 +71,7 @@ const totalPrice = items => items.reduce((sum, s) => sum + Math.round(s.price * 
 export function Services() {
   const nav = useNavigate();
   const saved = useLocation().state?.vehicle; // came from "Book Service" on a My Garage card
-  const [v, setV] = useState(saved ? { ...saved, year: String(saved.year), mileage: String(saved.mileage || '') } : BLANK);
+  const [v, setV] = useState(saved ? { ...BLANK, ...saved, year: String(saved.year), mileage: String(saved.mileage ?? '') } : BLANK);
   const [services, setServices] = useState(null);
   const [selected, setSelected] = useState([]);
   const chosen = id => selected.some(s => s.id === id);
@@ -87,8 +87,7 @@ export function Services() {
   const [error, setError] = useState('');
 
   const set = (key, value) => {
-    const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
-    setV(prev => ({ ...prev, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
+    setV(prev => updateVehicle(prev, key, value));
     if (['mileage', 'plate_no', 'color'].includes(key)) return;
     if (key === 'fuel') {
       if (services || loading) find(value);
@@ -101,12 +100,15 @@ export function Services() {
     if (saved) nav('.', { replace: true, state: null }); // changing the vehicle drops the saved link
   };
   async function find(fuel = v.fuel) {
-    if (!v.type || !v.make.trim() || !v.model.trim() || !Number.isInteger(+v.year) || +v.year < 1950 || +v.year > 2100)
-      return setError('Enter a vehicle type, make, model and year (1950-2100).');
+    if (!vehicleTypes.includes(v.type)) return setError('Sorry, we only service cars, SUVs, vans and pickups.');
+    if (!v.make.trim() || !v.model.trim() || !v.year) return setError('Choose the make, model and year.');
+    if (!fuel) return setError('Select the fuel type to see services for your vehicle.');
+    const problem = vehicleProblem({ ...v, fuel });
+    if (problem) return setError(problem);
     setError('');
     const id = ++requestId.current;
     setLoading(true);
-    const params = new URLSearchParams({ model: v.model, type: v.type, fuel: fuel || '' });
+    const params = new URLSearchParams({ model: v.model, type: v.type, fuel });
     try {
       const rows = await api('/services?' + params);
       if (id !== requestId.current) return;
@@ -121,9 +123,11 @@ export function Services() {
   }
 
   useEffect(() => { if (saved) find(); }, []);
-  const linked = saved && v.plate_no.trim() === saved.plate_no && (!saved.fuel || saved.fuel === v.fuel);
-  const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, v.type === 'suv' ? 'SUV' : v.type, v.plate_no.trim(), v.fuel, v.color?.trim()].filter(Boolean).join(' · ');
-  const ready = v.plate_no.trim() && v.fuel && (!v.mileage || (+v.mileage >= 0 && Number.isInteger(+v.mileage)));
+  const plate = normalizePlate(v.plate_no);
+  const linked = saved && plate && plate === normalizePlate(saved.plate_no) && (!saved.fuel || saved.fuel === v.fuel);
+  const vehicle = [`${v.year} ${v.make.trim()} ${v.model.trim()}`, typeLabel(v.type || 'car'), plate, v.fuel, v.color?.trim()].filter(Boolean).join(' · ');
+  const minKm = linked ? saved.mileage || 0 : 0;
+  const ready = plate && v.fuel && !vehicleProblem(v) && v.mileage !== '' && Number.isInteger(+v.mileage) && +v.mileage >= minKm;
   return (
     <Page className="booking-page">
       <section className="hero">
@@ -134,7 +138,7 @@ export function Services() {
       <div className="card stack booking-form">
         <VehicleFields value={v} change={set} />
         <div className="row between">
-          <span className="small muted">Enter the number plate and fuel type before choosing a date.</span>
+          <span className="small muted">Enter the number plate, fuel type and current mileage before choosing a date.</span>
           <button className="btn" onClick={() => find()}><i className="fa-solid fa-magnifying-glass" /> Find Services</button>
         </div>
       </div>
@@ -146,10 +150,8 @@ export function Services() {
           <h2>Services <span className="muted small">({matches.length})</span></h2>
           <input type="search" aria-label="Search services" placeholder="Search services or descriptions"
             value={query} onChange={e => setQuery(e.target.value)} />
-          <select aria-label="Service category" value={category} onChange={e => setCategory(e.target.value)}>
-            <option value="">All categories</option>
-            {categories.map(c => <option key={c}>{c}</option>)}
-          </select>
+          <Select aria-label="Service category" value={category} onChange={setCategory}
+            options={[{ value: '', label: 'All categories' }, ...categories]} />
         </div>
         {!matches.length && <p className="card muted">No services found. Try another search or category.</p>}
         <ul className="service-list">
@@ -179,9 +181,10 @@ export function Services() {
             </div>
           </details>
           <div className="row between">
-            <span className="small">{ready ? vehicle : 'Check the number plate, fuel type and mileage above.'}</span>
+            <span className="small">{ready ? vehicle : minKm ? `Check the number plate (e.g. CAB-1234), fuel type and mileage (at least ${minKm.toLocaleString()} km) above.` : 'Check the number plate (e.g. CAB-1234), fuel type and mileage above.'}</span>
             <button disabled={!ready || loading} className="btn" onClick={() => nav('/book', { state: {
               vehicle, vehicle_id: linked ? saved.id : undefined, mileage: v.mileage, services: selected,
+              spec: { type: v.type, model: v.model.trim(), fuel: v.fuel, plate },
             } })}>Choose Date &amp; Time <i className="fa-solid fa-arrow-right" /></button>
           </div>
         </aside>}
@@ -200,14 +203,16 @@ export function Garage() {
   const load = () => api('/me/vehicles').then(setVehicles).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, []);
 
-  const set = (key, value) => {
-    const reset = { type: ['make', 'model', 'year'], make: ['model', 'year'], model: ['year'] }[key] || [];
-    setForm(f => ({ ...f, [key]: value, ...Object.fromEntries(reset.map(k => [k, ''])) }));
-  };
+  const set = (key, value) => setForm(f => updateVehicle(f, key, value));
   async function save(e) {
     e.preventDefault();
+    const problem = !vehicleTypes.includes(form.type) ? 'Sorry, we only service cars, SUVs, vans and pickups.'
+      : !form.make.trim() || !form.model.trim() || !form.year ? 'Choose the make, model and year.'
+      : !normalizePlate(form.plate_no) ? 'Enter a Sri Lankan number plate such as CAB-1234, WP CAB-1234 or 15-1234.'
+      : vehicleProblem(form);
+    if (problem) return setMsg(problem);
     try {
-      await api(form.id ? `/me/vehicles/${form.id}` : '/me/vehicles', { method: form.id ? 'PUT' : 'POST', body: form });
+      await api(form.id ? `/me/vehicles/${form.id}` : '/me/vehicles', { method: form.id ? 'PUT' : 'POST', body: { ...form, plate_no: normalizePlate(form.plate_no) } });
       setForm(null); setMsg('Vehicle saved.'); load();
     } catch (err) { setMsg(err.message); }
   }
@@ -218,16 +223,14 @@ export function Garage() {
 
   let body;
   if (form) {
-    const input = (key, label, props = {}) => <label>{label}<input value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })} {...props} /></label>;
     body = (
       <form className="card stack" onSubmit={save}>
         <h3>{form.id ? 'Edit Vehicle' : 'Add a Vehicle'}</h3>
         <VehicleFields value={form} change={set} />
         <div className="filter-box">
-          {input('vin', 'Chassis / VIN', { maxLength: 30, placeholder: 'Optional' })}
-          <label>Transmission<select value={form.transmission ?? ''} onChange={e => setForm({ ...form, transmission: e.target.value })}>
-            <option value="">-- Select --</option>{['Automatic', 'Manual'].map(o => <option key={o}>{o}</option>)}
-          </select></label>
+          <label>Chassis / VIN<input maxLength={30} placeholder="Optional" value={form.vin ?? ''} onChange={e => setForm({ ...form, vin: e.target.value })} /></label>
+          <label>Transmission<Select placeholder="Select transmission" value={form.transmission ?? ''}
+            onChange={t => setForm({ ...form, transmission: t })} options={['Automatic', 'Manual']} /></label>
         </div>
         <label>Notes for the garage
           <textarea rows={4} maxLength={2000} value={form.notes ?? ''} onChange={e => setForm({ ...form, notes: e.target.value })}
@@ -320,7 +323,7 @@ export function Book() {
         setBooked(await api('/bookings', { method: 'POST', body: {
           service_ids: items.map(s => s.id),
           quoted: items.map(({ service_name, price, est_time }) => ({ service_name, price, est_time })),
-          vehicle: order.vehicle, vehicle_id: order.vehicle_id, mileage: order.mileage, date, time,
+          vehicle: order.vehicle, vehicle_id: order.vehicle_id, mileage: order.mileage, spec: order.spec, date, time,
         } }));
       }
     } catch (e) { setError(e.message); setTime(null); load(); }
@@ -374,16 +377,16 @@ export function Book() {
   );
 }
 
-function Tracker({ status }) {
-  const idx = STATUSES.indexOf(status);
+const CANCELLABLE = ['Booked', 'Vehicle Received']; // keep in step with server/logic.js
+
+// Workshop progress between "Booked" and "Completed", as a slim bar under the status badge.
+function Progress({ status }) {
+  const steps = STATUSES.slice(1, -1), step = steps.indexOf(status) + 1;
+  if (!step) return null;
   return (
-    <div className="tracker">
-      {STATUSES.slice(1, -1).map((s, i) => (
-        <div key={s} className="tracker-step">
-          <div className={'dot' + (i + 1 <= idx ? ' active' : '') + (i + 1 === idx ? ' current' : '')} />
-          <span className="tracker-label">{s}</span>
-        </div>
-      ))}
+    <div className="progress" title={steps.join(' → ')}>
+      <div className="progress-bar"><span style={{ width: `${(step / steps.length) * 100}%` }} /></div>
+      <span className="muted small">Step {step} of {steps.length}</span>
     </div>
   );
 }
@@ -391,6 +394,36 @@ function Tracker({ status }) {
 export function StatusBadge({ status }) {
   const cls = { Booked: 'info', Completed: 'success', Cancelled: 'danger' }[status] || 'warning';
   return <span className={'badge badge-' + cls}>{status}</span>;
+}
+
+export function HistoryTable({ bookings, onCancel }) {
+  return (
+    <table className="data-table history-table">
+      <thead><tr><th>Job</th><th>Vehicle</th><th>Services</th><th>Appointment</th><th>Amount</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {bookings.map(b => {
+          const [name, ...details] = b.vehicle_details.split(' · ');
+          return (
+            <tr key={b.id}>
+              <td data-label="Job"><span className="mono strong">#INV-{b.id}</span><div className="muted small">Booked {fmtDate(b.created_at)}</div></td>
+              <td data-label="Vehicle"><strong>{name}</strong>{details.length > 0 && <div className="muted small">{details.join(' · ')}</div>}</td>
+              <td data-label="Services"><ul className="plain-list">{b.items.map((item, i) => <li key={i}>{item.service_name}</li>)}</ul></td>
+              <td data-label="Appointment"><span className="nowrap">{fmtDate(b.booking_date)}</span><div className="muted small nowrap">{b.booking_time}</div></td>
+              <td data-label="Amount"><span className="mono nowrap">{money(b.price)}</span>
+                <div><span className={'badge ' + (b.paid_at ? 'badge-success' : 'badge-warning')}>{b.paid_at ? 'Paid' : 'Unpaid'}</span></div></td>
+              <td data-label="Status"><StatusBadge status={b.status} /><Progress status={b.status} /></td>
+              <td className="history-actions">{b.status !== 'Cancelled' && <RowMenu label={`Actions for job ${b.id}`}>
+                <button role="menuitem" onClick={() => invoice(b.id)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
+                {b.status === 'Booked' && <Link role="menuitem" to="/book" state={{ reschedule: b }}><i className="fa-solid fa-calendar-days" /> Reschedule</Link>}
+                {b.status === 'Completed' && !rated(b) && <Link role="menuitem" to={`/rate/${b.id}`}><i className="fa-solid fa-star" /> Rate service</Link>}
+                {CANCELLABLE.includes(b.status) && <button role="menuitem" className="danger" onClick={() => onCancel(b.id)}><i className="fa-solid fa-xmark" /> Cancel booking</button>}
+              </RowMenu>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
 }
 
 export function History() {
@@ -419,27 +452,7 @@ export function History() {
             <Link to="/services" className="btn">Book Your First Service</Link>
           </div>
         ) : (
-          <table className="data-table">
-            <thead><tr><th>Job ID</th><th>Vehicle</th><th>Service</th><th>Appointment</th><th>Price</th><th>Status</th><th /></tr></thead>
-            <tbody>
-              {bookings?.map(b => (
-                <tr key={b.id}>
-                  <td className="mono">#INV-{b.id}</td>
-                  <td>{b.vehicle_details}<div className="muted small">Booked {fmtDate(b.created_at)}</div></td>
-                  <td>{b.items.map((item, i) => <div key={i}>{item.service_name}</div>)}</td>
-                  <td>{fmtDate(b.booking_date)}<div className="muted small">{b.booking_time}</div></td>
-                  <td className="mono">{money(b.price)}<div className={'small ' + (b.paid_at ? 'success' : 'muted')}>{b.paid_at ? 'Paid' : 'Unpaid'}</div></td>
-                  <td>{['Booked', 'Completed', 'Cancelled'].includes(b.status) ? <StatusBadge status={b.status} /> : <Tracker status={b.status} />}</td>
-                  <td className="actions">
-                    {b.status !== 'Cancelled' && <button className="btn-sm" onClick={() => invoice(b.id)} title="Download invoice"><i className="fa-solid fa-file-pdf" /> Invoice</button>}
-                    {b.status === 'Booked' && <Link className="btn-sm" to="/book" state={{ reschedule: b }}><i className="fa-solid fa-calendar-days" /> Reschedule</Link>}
-                    {['Booked', 'Vehicle Received'].includes(b.status) && <button className="btn-sm danger" onClick={() => cancel(b.id)}><i className="fa-solid fa-xmark" /> Cancel</button>}
-                    {b.status === 'Completed' && !rated(b) && <Link className="btn-sm" to={`/rate/${b.id}`}><i className="fa-solid fa-star" /> Rate</Link>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <HistoryTable bookings={bookings || []} onCancel={cancel} />
         )}
       </div>
     </Page>

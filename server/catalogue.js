@@ -5,10 +5,10 @@ const groups = {
     ['Full Vehicle Service', 'Inspect brakes, fluids, filters, lights, steering and tires.', 25000, 210, 'road'],
     ['Engine Air Filter Service', 'Inspect and clean the intake housing and check filter condition.', 2500, 30, 'engine'],
     ['Spark Plug Inspection', 'Check plug wear, gaps and ignition connections.', 3500, 45, 'engine'],
-    ['Fuel Injector Cleaning', 'Clean injectors and check engine response.', 8500, 90, 'engine'],
-    ['Throttle Body Cleaning', 'Remove intake deposits and check idle quality.', 5500, 60, 'engine'],
-    ['Diesel Fuel Filter Service', 'Check the fuel filter and drain the water separator.', 4500, 45, 'diesel'],
-    ['Drive Belt Inspection', 'Check belts, pulleys and tensioners for wear.', 2500, 30, 'engine'],
+    ['Fuel Injector Cleaning', 'Clean injectors and check engine response.', 8500, 90, 'car-engine'],
+    ['Throttle Body Cleaning', 'Remove intake deposits and check idle quality.', 5500, 60, 'car-engine'],
+    ['Diesel Fuel Filter Service', 'Check the fuel filter and drain the water separator.', 4500, 45, 'car-diesel'],
+    ['Drive Belt Inspection', 'Check belts, pulleys and tensioners for wear.', 2500, 30, 'car-engine'],
     ['Engine Oil Leak Check', 'Trace visible oil leaks around seals and gaskets.', 4000, 45, 'engine'],
   ],
   'Brakes & wheels': [
@@ -30,8 +30,8 @@ const groups = {
     ['Chassis Inspection', 'Inspect underbody damage, corrosion and mounting points.', 5500, 60, 'road'],
   ],
   'Transmission & drivetrain': [
-    ['Automatic Transmission Diagnostic', 'Check shift quality, fluid condition and fault codes.', 8500, 90, 'engine'],
-    ['Manual Gearbox Check', 'Check gear engagement, noise and oil leaks.', 5000, 60, 'engine'],
+    ['Automatic Transmission Diagnostic', 'Check shift quality, fluid condition and fault codes.', 8500, 90, 'car-engine'],
+    ['Manual Gearbox Check', 'Check gear engagement, noise and oil leaks.', 5000, 60, 'car-engine'],
     ['Clutch Inspection', 'Check pedal travel, engagement and clutch slip.', 4500, 60, 'engine'],
     ['Differential Service', 'Inspect seals and check gear oil condition and level.', 6500, 75, 'road'],
     ['Transfer Case Inspection', 'Check four-wheel drive engagement and transfer case leaks.', 6000, 60, '4wd'],
@@ -41,15 +41,15 @@ const groups = {
     ['AC Leak Test', 'Locate refrigerant leaks and inspect hoses and seals.', 5500, 60, 'road'],
     ['Cabin Filter Service', 'Inspect the cabin filter and clean the intake area.', 2500, 30, 'road'],
     ['AC Vent Sanitizing', 'Clean vents and treat odors in the ventilation system.', 4000, 45, 'road'],
-    ['Radiator Flush', 'Flush the cooling circuit and refill coolant.', 8500, 90, 'engine'],
-    ['Cooling System Pressure Test', 'Check the radiator, cap and hoses for leaks.', 4000, 45, 'engine'],
-    ['Overheating Diagnostic', 'Test cooling fans, thermostat and coolant circulation.', 6500, 90, 'engine'],
+    ['Radiator Flush', 'Flush the cooling circuit and refill coolant.', 8500, 90, 'car-engine'],
+    ['Cooling System Pressure Test', 'Check the radiator, cap and hoses for leaks.', 4000, 45, 'car-engine'],
+    ['Overheating Diagnostic', 'Test cooling fans, thermostat and coolant circulation.', 6500, 90, 'car-engine'],
   ],
   'Electrical & diagnostics': [
     ['Engine Diagnostic', 'Scan engine fault codes and review live readings.', 6500, 90, 'engine'],
     ['Battery Load Test', 'Test the low-voltage battery and terminal condition.', 2000, 30],
-    ['Alternator Test', 'Measure charging output under electrical load.', 3000, 30, 'engine'],
-    ['Starter Motor Check', 'Test cranking, cables and starter current draw.', 3500, 45, 'engine'],
+    ['Alternator Test', 'Measure charging output under electrical load.', 3000, 30, 'car-engine'],
+    ['Starter Motor Check', 'Test cranking, cables and starter current draw.', 3500, 45, 'car-engine'],
     ['Headlight Alignment', 'Check lamp operation and adjust beam aim.', 2500, 30],
     ['Electrical Drain Diagnostic', 'Trace unexpected battery drain while parked.', 7500, 120],
     ['Lighting & Signal Check', 'Test headlights, brake lights, indicators and horn.', 1800, 30],
@@ -115,17 +115,48 @@ export function describeService(row) {
   return { ...row, category: metadata.get(key(row.service_name))?.category || 'Other services' };
 }
 
+// The vehicles this workshop services. Keep in step with client-app/src/vehicles.js.
+export const vehicleTypes = ['car', 'suv', 'van', 'minivan', 'pickup'];
+export const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Plug-in hybrid', 'Electric', 'LPG', 'CNG', 'Hydrogen', 'Flex fuel', 'Biodiesel', 'Other'];
+export const maxYear = () => new Date().getFullYear() + 1;
+
+// Sri Lankan plates: modern "CAB-1234" with an optional province ("WP CAB-1234"),
+// or the older numeric series "15-1234" (written "15 ශ්‍රී 1234"). Keep in step with client-app/src/vehicles.js.
+const provinces = 'WP|CP|SP|NP|EP|NW|NC|UP|SG';
+export function normalizePlate(input) {
+  const s = String(input ?? '').toUpperCase().replace(/(\d)\s*(?:ශ්\u200D?රී|SRI)\s*(?=\d)/g, '$1-').trim();
+  let m = new RegExp(`^(?:(${provinces})[\\s-]*)?([A-Z]{2,3})[\\s-]*(\\d{4})$`).exec(s);
+  if (m) return `${m[1] ? m[1] + ' ' : ''}${m[2]}-${m[3]}`;
+  m = /^(\d{1,3})(?:\s*-\s*|\s+)(\d{4})$/.exec(s);
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+export const plateHelp = 'Enter a Sri Lankan number plate such as CAB-1234, WP CAB-1234 or 15-1234.';
+
+// Returns why a vehicle can't be serviced here, or '' when it can.
+export function vehicleError({ type, model, fuel, year }) {
+  if (!vehicleTypes.includes(type)) return 'Sorry, we only service cars, SUVs, vans and pickups.';
+  if (!String(model ?? '').trim()) return 'Please select the vehicle model.';
+  if (!fuels.includes(fuel)) return 'Please select the fuel type.';
+  if (year !== undefined && !(Number.isInteger(year) && year >= 1950 && year <= maxYear()))
+    return `Please enter a year between 1950 and ${maxYear()}.`;
+  return '';
+}
+
 function applicable(scope, type, fuel) {
   const bike = ['motorcycle', 'scooter'].includes(type);
+  const car = !bike && type !== 'three-wheeler';
   const engine = !['Electric', 'Hydrogen'].includes(fuel);
+  const diesel = ['Diesel', 'Biodiesel'].includes(fuel);
   switch (scope) {
     case 'bike': return bike;
     case 'bike-engine': return bike && engine;
-    case 'road': return !bike && type !== 'three-wheeler';
+    case 'road': return car;
     case 'engine': return engine;
-    case 'diesel': return !fuel || ['Diesel', 'Biodiesel'].includes(fuel);
-    case 'ev': return !fuel || ['Electric', 'Plug-in hybrid'].includes(fuel);
-    case 'hybrid': return !fuel || ['Hybrid', 'Plug-in hybrid'].includes(fuel);
+    case 'car-engine': return car && engine;
+    case 'diesel': return diesel;
+    case 'car-diesel': return car && diesel;
+    case 'ev': return ['Electric', 'Plug-in hybrid'].includes(fuel);
+    case 'hybrid': return ['Hybrid', 'Plug-in hybrid'].includes(fuel);
     case '4wd': return ['suv', 'pickup', 'truck'].includes(type);
     default: return true;
   }

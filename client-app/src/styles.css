@@ -52,24 +52,57 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .theme-toggle { background: none; border: 1px solid var(--border); color: var(--text); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; }
 
 /* layout */
-.top-header { position: sticky; top: 0; z-index: 50; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: 0 1px 3px rgba(15, 23, 42, .04); }
-.header-inner { max-width: 1100px; margin: 0 auto; padding: 0 24px; height: 68px; display: flex; align-items: center; gap: 24px; }
-.header-inner .brand { margin-right: auto; }
+/* Header: one fixed width on every page so it never shifts between routes. */
+.top-header { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: saturate(180%) blur(12px); -webkit-backdrop-filter: saturate(180%) blur(12px); border-bottom: 1px solid var(--border); }
+.header-inner { max-width: 1280px; height: 64px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; }
+.header-inner .brand img { height: 34px; } .header-inner .brand h2 { font-size: 20px; }
+.header-login { justify-self: end; grid-column: 3; }
+.nav { display: flex; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
+.nav a { display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px; border-radius: 8px; color: var(--muted); font-weight: 500; white-space: nowrap; transition: color .15s, background-color .15s, box-shadow .15s; }
+.nav a i { font-size: 13px; }
+.nav a:hover { color: var(--text); }
+.nav a.active { color: var(--primary); background: var(--surface); font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, .1), 0 0 0 1px var(--border); }
+.nav a:focus-visible, .account-btn:focus-visible, .account-menu :is(a, button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.account { position: relative; justify-self: end; }
+.account-btn { display: flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--text); font: 600 14px 'Inter', sans-serif; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.account-btn:hover, .account-btn[aria-expanded='true'] { background: var(--bg); border-color: var(--border); }
+.account-btn .avatar { width: 34px; height: 34px; font-size: 13px; }
+.account-btn > i { font-size: 10px; color: var(--muted); transition: transform .2s; }
+.account-btn[aria-expanded='true'] > i { transform: rotate(180deg); }
+.account-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 240px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, .14); animation: select-in .12s ease-out; }
+.account-head { display: flex; flex-direction: column; padding: 8px 10px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.account-menu :is(a, button) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: 500 14px 'Inter', sans-serif; text-align: left; cursor: pointer; }
+.account-menu :is(a, button):hover { background: var(--bg); }
+.account-menu i { width: 16px; color: var(--muted); }
+.account-menu button.danger, .account-menu button.danger i { color: var(--danger); }
+.account-menu button.danger:hover { background: rgba(239, 68, 68, .08); }
+/* Phones: the three main links become a bottom tab bar. */
+@media (max-width: 760px) {
+  /* backdrop-filter would trap the fixed tab bar inside the header, so go solid here */
+  .top-header { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .header-inner { height: 56px; padding: 0 16px; grid-template-columns: 1fr auto; }
+  .account-name { display: none; }
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: grid; grid-template-columns: repeat(3, 1fr); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .nav a { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 11px; }
+  .nav a i { font-size: 17px; }
+  .nav a.active { box-shadow: none; background: var(--primary-soft); }
+  body:has(.nav) { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  body:has(.nav) .chat-fab { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  body:has(.nav) .chat-panel { bottom: calc(144px + env(safe-area-inset-bottom)); }
+  body:has(.nav) .service-cart { bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
+/* Keep the chat button clear of the sticky booking cart. */
+body:has(.service-cart) .chat-fab { bottom: 128px; }
+body:has(.service-cart) .chat-panel { bottom: 196px; max-height: calc(100dvh - 280px); overflow: auto; }
+@media (max-width: 760px) {
+  body:has(.service-cart) .chat-fab { bottom: calc(184px + env(safe-area-inset-bottom)); }
+  body:has(.service-cart) .chat-panel { bottom: calc(252px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 330px); }
+}
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); }
 .brand img { height: 38px; }
 .brand h2 { font-size: 22px; margin: 0; } .brand h2 span { color: var(--primary); } .brand small { color: var(--muted); font-weight: 500; font-size: 15px; }
 .brand.light, .brand.light h2 span { color: #fff; } .brand.light img { filter: brightness(0) invert(1); }
-.nav { display: flex; align-items: center; gap: 4px; }
-.nav > a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; color: var(--muted); font-weight: 500; transition: .15s; white-space: nowrap; }
-.nav > a i { font-size: 13px; }
-.nav > a:hover { color: var(--text); background: var(--bg); }
-.nav > a.active { color: var(--primary); background: var(--primary-soft); font-weight: 600; }
-.user-menu { display: flex; align-items: center; gap: 8px; padding-left: 20px; border-left: 1px solid var(--border); }
-.user-chip { display: flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border-radius: 999px; color: var(--text); font-weight: 600; transition: .15s; }
-.user-chip:hover, .user-chip.active { background: var(--bg); }
-.user-chip .avatar { width: 34px; height: 34px; font-size: 13px; }
-.logout-btn { width: 36px; height: 36px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; transition: .15s; }
-.logout-btn:hover { color: var(--danger); background: rgba(239, 68, 68, .08); border-color: rgba(239, 68, 68, .2); }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--primary); color: #fff !important; display: grid; place-items: center; font: 700 14px 'Montserrat', sans-serif; }
 .avatar-lg { width: 84px; height: 84px; font-size: 28px; margin: 0 auto 12px; }
 .container { max-width: 1100px; margin: 0 auto; padding: 32px 24px 80px; }
@@ -152,13 +185,11 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .data-table th { text-align: left; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
 .data-table td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .data-table tr:last-child td { border-bottom: none; }
-.data-table select { width: auto; padding: 6px 8px; font-size: 13px; }
+.data-table .select { min-width: 170px; } .data-table .select > button { min-height: 34px; padding: 6px 30px 6px 10px; font-size: 13px; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.tracker { display: flex; gap: 4px; min-width: 300px; }
-.tracker-step { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
-.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--border); }
-.dot.active { background: var(--primary); } .dot.current { box-shadow: 0 0 0 4px var(--primary-soft); }
-.tracker-label { font-size: 10px; color: var(--muted); line-height: 1.2; }
+.data-table .actions { flex-direction: column; align-items: stretch; min-width: 120px; }
+.data-table .actions .btn-sm { justify-content: center; }
+.nowrap, .nowrap .small { white-space: nowrap; }
 
 /* profile / stats */
 .profile-layout { display: grid; grid-template-columns: 1fr 1.6fr; gap: 20px; align-items: start; }
@@ -175,7 +206,7 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 
 /* mechanic + admin */
 .job-card { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
-.job-card select { width: 260px; }
+.job-card .select { width: 260px; }
 .job-card p { margin-top: 4px; }
 .mech-team { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
 .mech-list { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
@@ -185,7 +216,7 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .charts-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; }
 .chart-container { position: relative; height: 280px; }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 16px; }
-.toolbar select { width: auto; }
+.toolbar .select { width: auto; min-width: 200px; }
 .ratings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .rating-card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
 .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; align-items: end; }
@@ -212,10 +243,6 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
   .book-layout, .profile-layout, .charts-grid, .chat-admin { grid-template-columns: 1fr; }
   .stats-grid, .form-grid { grid-template-columns: 1fr 1fr; }
   .auth-left { display: none; }
-  .header-inner { height: auto; padding: 10px 16px; gap: 12px; flex-wrap: wrap; }
-  .nav { order: 3; width: 100%; overflow-x: auto; }
-  .user-menu { padding-left: 0; border-left: none; }
-  .user-name { display: none; }
   .hero-home h1 { font-size: 32px; }
 }
 .chat-panel .row input { flex: 1; width: auto; min-width: 0; }
@@ -228,15 +255,13 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 /* Square icon-only buttons; the label lives in title/aria-label. */
 .btn-sm.icon-only { width: 30px; height: 30px; padding: 0; justify-content: center; font-size: 13px; }
 
-.registration-fields { border-top: 1px solid var(--border); padding-top: 16px; }
-.registration-fields h3 { margin-bottom: 12px; }
 .filter-box label { min-width: 0; }
 
 .service-tools, .service-info { display: flex; align-items: center; gap: 20px; }
 .service-tools { flex-wrap: wrap; margin: 26px 0 16px; }
 .service-tools h2 { margin: 0 auto 0 0; }
 .service-tools input { width: min(100%, 320px); }
-.service-tools select { width: auto; max-width: 100%; }
+.service-tools .select { width: 220px; max-width: 100%; }
 .service-list { display: flex; flex-direction: column; gap: 12px; list-style: none; }
 .service-line { margin: 0; padding: 18px 22px; }
 .service-line.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
@@ -252,16 +277,31 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .summary-item .mono { white-space: nowrap; }
 
 
-/* Book Service: align the top bar with the form and the service list. */
-.booking-page, .top-header:has(+ .booking-page) .header-inner {
+/* Book Service: wider layout for the form and the service list. */
+.booking-page {
   max-width: 1480px;
   padding-inline: clamp(16px, 4vw, 64px);
 }
 .booking-page { padding-bottom: 96px; }
+.registration-fields { border-top: 1px solid var(--border); padding-top: 16px; }
+.registration-fields h3 { margin-bottom: 12px; }
 .booking-page .vehicle-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.booking-page .vehicle-fields.custom-type { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .booking-page .registration-fields .filter-box { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.booking-page :is(input, select, .btn) { min-height: 44px; min-width: 0; }
+@media (max-width: 960px) {
+  .booking-page .vehicle-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .booking-page .vehicle-fields label { grid-column: span 2; }
+  .booking-page .vehicle-fields label:nth-last-child(-n+2) { grid-column: span 3; }
+}
+@media (max-width: 700px) {
+  .booking-page .vehicle-fields, .booking-page .registration-fields .filter-box { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .booking-page .vehicle-fields label, .booking-page .vehicle-fields label:nth-last-child(-n+2) { grid-column: auto; }
+  .booking-page .vehicle-fields label:first-child, .booking-page .registration-fields label:last-child { grid-column: 1 / -1; }
+  .booking-form .btn { width: 100%; }
+}
+@media (max-width: 420px) {
+  .booking-page .vehicle-fields, .booking-page .registration-fields .filter-box { grid-template-columns: 1fr; }
+}
+.booking-page :is(input, .select > button, .btn) { min-height: 44px; min-width: 0; }
 .booking-page .service-info > div p { max-width: 85ch; }
 .booking-page .service-info > span { overflow-wrap: anywhere; }
 .booking-page .service-cart { bottom: max(12px, env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
@@ -269,28 +309,8 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
 .cart-review summary::marker { font-size: 12px; }
 .cart-items button { min-height: 36px; }
 .service-cart .row > span { flex: 1 1 260px; min-width: 0; }
-.top-header:has(+ .booking-page) .user-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 
-/* Dock chat beside the account on screens with no room outside the list. */
-@media (max-width: 1540px) {
-  .top-header:has(+ .booking-page) .header-inner { padding-right: 76px; }
-  .booking-page ~ .chat-fab { top: 12px; bottom: auto; right: 16px; width: 44px; height: 44px; font-size: 18px; }
-  .booking-page ~ .chat-panel { top: 72px; bottom: auto; right: 16px; max-height: calc(100dvh - 88px); overflow: auto; }
-}
-@media (max-width: 1100px) {
-  .top-header:has(+ .booking-page) .user-name { display: none; }
-  .top-header:has(+ .booking-page) .header-inner { gap: 12px; }
-  .booking-page .vehicle-fields.custom-type { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 960px) {
-  .top-header:has(+ .booking-page) .header-inner { height: auto; flex-wrap: wrap; padding: 10px 16px; gap: 8px; }
-  .top-header:has(+ .booking-page) .user-menu { margin-right: 56px; border: 0; padding: 0; }
-  .top-header:has(+ .booking-page) .nav { order: 3; width: 100%; display: grid; grid-template-columns: 1.2fr 1.1fr 1fr; }
-  .top-header:has(+ .booking-page) .nav a { justify-content: center; padding: 8px 2px; min-height: 42px; transition-property: color, background-color; }
-  .booking-page ~ .chat-fab { top: 9px; }
-  .booking-page .vehicle-fields:where(:not(.custom-type)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .booking-page .vehicle-fields:where(:not(.custom-type)) label { grid-column: span 2; }
-  .booking-page .vehicle-fields:where(:not(.custom-type)) label:where(:nth-last-child(-n+2)) { grid-column: span 3; }
   .booking-page .service-info { display: grid; grid-template-columns: 1fr auto auto; gap: 8px 16px; }
   .service-info > div { grid-column: 1 / -1; }
   .service-info .price, .service-info > span { min-width: 0; }
@@ -302,38 +322,87 @@ code { font-family: 'JetBrains Mono', monospace; background: var(--primary-soft)
   .booking-page .hero { margin-bottom: 16px; }
   .booking-page h1 { font-size: 24px; margin-bottom: 8px; }
   .booking-page .card { padding: 16px; }
-  .booking-page :is(input, select) { font-size: 16px; padding: 10px; }
-  .booking-page .booking-form .vehicle-fields,
-  .booking-page .registration-fields .filter-box { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .booking-page .vehicle-fields label { grid-column: auto; }
-  .booking-page .vehicle-fields:not(.custom-type) label:first-child,
-  .booking-page .registration-fields label:last-child { grid-column: 1 / -1; }
-  .booking-form .btn, .service-tools input, .service-tools select, .service-cart .btn { width: 100%; }
+  .booking-page :is(input, .select > button) { font-size: 16px; padding-block: 10px; padding-left: 10px; }
+  .service-tools input, .service-tools .select, .service-cart .btn { width: 100%; }
   .service-tools h2 { width: 100%; font-size: 20px; }
   .booking-page .service-info { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .service-info .btn { grid-column: 1 / -1; }
   .booking-page .service-cart { padding: 10px 14px; }
   .service-cart .row { gap: 6px; }
   .cart-review summary { min-height: 36px; }
-  .top-header:has(+ .booking-page) .brand { gap: 4px; }
-  .top-header:has(+ .booking-page) .brand h2 { font-size: 18px; }
-  .top-header:has(+ .booking-page) .brand img { height: 30px; }
-  .top-header:has(+ .booking-page) .nav a { font-size: 13px; gap: 5px; }
 }
 @media (max-width: 480px) {
-  .top-header:has(+ .booking-page) .nav a { flex-direction: column; gap: 3px; font-size: 12px; }
-  .top-header:has(+ .booking-page) .user-menu { gap: 0; margin-right: 48px; }
-  .top-header:has(+ .booking-page) .user-chip { padding: 2px; }
-  .booking-page .registration-fields .filter-box { grid-template-columns: 1fr; }
-  .booking-page .vehicle-fields input::placeholder { font-size: 13px; }
-}
-@media (max-width: 370px) {
-  .booking-page .booking-form .vehicle-fields { grid-template-columns: 1fr; }
-  .top-header:has(+ .booking-page) .brand img { display: none; }
-  .top-header:has(+ .booking-page) .nav a { white-space: normal; text-align: center; }
 }
 @media (max-height: 520px) {
   .booking-page .service-cart { position: static; max-height: none; }
-  .top-header:has(+ .booking-page) { position: relative; }
-  .booking-page ~ .chat-fab { position: absolute; }
+}
+
+/* Custom dropdown (select.jsx): replaces the browser's native select and datalist popups. */
+.select { position: relative; width: 100%; min-width: 0; }
+.select > button, .select > input { width: 100%; min-height: 42px; padding: 10px 36px 10px 12px; text-align: left; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.select > input { cursor: text; }
+.select > button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select > button.placeholder { color: var(--muted); }
+.select > button:hover:not(:disabled), .select > input:hover:not(:disabled) { border-color: #CBD5E1; }
+.select > button:focus-visible, .select.open > button, .select.open > input { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.select > button:disabled { opacity: .6; cursor: not-allowed; }
+.select-caret { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--muted); pointer-events: none; transition: transform .2s, color .2s; }
+.select.open .select-caret { transform: translateY(-50%) rotate(180deg); color: var(--primary); }
+.select.disabled .select-caret { opacity: .5; }
+.select-proxy { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.select-menu { position: fixed; z-index: 1000; margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, .14), 0 2px 6px rgba(15, 23, 42, .06); overflow-y: auto; overscroll-behavior: contain; animation: select-in .12s ease-out; }
+.select-menu li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border-radius: 6px; color: var(--text); font-size: 14px; cursor: pointer; }
+.select-menu li.active { background: var(--primary-soft); }
+.select-menu li.chosen { color: var(--primary); font-weight: 600; }
+.select-menu li i { font-size: 12px; }
+.select-menu .select-empty { color: var(--muted); cursor: default; }
+.select-menu::-webkit-scrollbar { width: 8px; } .select-menu::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+@keyframes select-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .select-menu, .select-caret { animation: none; transition: none; } }
+
+/* My Service History */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.strong { font-weight: 600; }
+.history-table td { padding: 14px 12px; }
+.history-table th { padding-inline: 12px; }
+.history-table td:first-child .small { white-space: nowrap; }
+.history-table td:nth-child(2) { min-width: 170px; }
+.history-table td > div + div, .history-table .badge { margin-top: 4px; }
+
+.history-table .history-actions { width: 1%; text-align: right; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; border: 1px solid transparent;
+  background: none; color: var(--muted); cursor: pointer; font-size: 16px;
+}
+.icon-btn:hover, .icon-btn[aria-expanded="true"] { background: var(--bg); border-color: var(--border); color: var(--text); }
+.icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-soft); border-color: var(--primary); }
+.row-menu {
+  position: fixed; z-index: 300; min-width: 190px; padding: 6px; display: grid; gap: 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 23, 42, .14);
+}
+.row-menu > :is(a, button) {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 6px; background: none;
+  color: var(--text); font: 500 13px 'Inter', sans-serif; text-align: left; cursor: pointer;
+}
+.row-menu > :is(a, button):is(:hover, :focus-visible) { background: var(--bg); outline: none; }
+.row-menu i { width: 16px; color: var(--muted); text-align: center; }
+.row-menu .danger, .row-menu .danger i { color: var(--danger); }
+.history-table tbody tr:hover { background: var(--bg); }
+.progress { display: grid; gap: 4px; margin-top: 8px; min-width: 120px; max-width: 180px; }
+.progress-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.progress-bar span { display: block; height: 100%; background: var(--primary); border-radius: inherit; }
+
+/* Narrow screens: each booking becomes a card with labelled fields. */
+@media (max-width: 1080px) {
+  .history-table, .history-table tbody { display: block; }
+  .history-table thead { display: none; }
+  .history-table tr { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; padding: 16px; border-bottom: 1px solid var(--border); }
+  .history-table tr:last-child { border-bottom: 0; }
+  .history-table td { display: block; padding: 0; border: 0; min-width: 0 !important; }
+  .history-table .history-actions { position: absolute; top: 10px; right: 10px; width: auto; }
+  .history-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+}
+@media (max-width: 420px) {
+  .history-table tr { grid-template-columns: 1fr; }
 }

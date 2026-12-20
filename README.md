@@ -22,7 +22,8 @@ The two frontends are independent projects (own package.json, .env, build, deplo
 ## Setup
 
 1. **Supabase project**
-   - SQL Editor: run `supabase/schema.sql` (new DB), or `supabase/migrations/*.sql` for an existing one.
+   - In SQL Editor, run [schema.sql](supabase/schema.sql) followed by [006_inventory.sql](supabase/migrations/006_inventory.sql) for a new database. For an existing TorquePoint database, run [TorquePoint_update.sql](supabase/updates/TorquePoint_update.sql) or apply the individual migrations in numerical order, including both 005 files.
+   - Optional sample inventory: run [007_opening_stock.sql](supabase/migrations/optional/007_opening_stock.sql) after inventory setup. This is the same snapshot as TorquePoint_stock.sql. It skips existing SKUs and imports opening quantities without past transactions.
    - Authentication -> URL Configuration: Site URL `http://localhost:5173`; Redirect URLs add `http://localhost:5173/**`.
 2. **Env files** (copy each `.env.example` to `.env`)
    - `server/.env`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (secret!), SMTP settings.
@@ -38,7 +39,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
    ```sql
    update public.profiles set role = 'admin' where email = 'you@example.com';
    ```
-   Still can't get in? Run `supabase/migrations/003_fix_admin_login.sql` (creates missing profiles + promotes your email).
+   Still can't get in? Run `supabase/migrations/003_fix_admin_login.sql` to restore missing profiles, then repeat the admin command above with your email.
    Mechanics register on the customer site; an admin links them on *Admin -> Mechanics*; they then log in to the admin app.
 
 ## Google login (customer site)

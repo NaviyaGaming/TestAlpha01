@@ -246,6 +246,8 @@ revoke all on function public.inventory_text, public.inventory_count, public.inv
 grant execute on function public.inventory_text, public.inventory_count, public.inventory_cents,
   public.inventory_save, public.inventory_import to service_role;
 
+grant select, insert, update on public.parts, public.part_movements, public.job_parts to service_role;
+
 -- Let the API embed job_parts in bookings queries straight away.
 notify pgrst, 'reload schema';
 

@@ -1,14 +1,19 @@
--- Upgrade existing installations once. Keep the primary mechanic for older reports.
 begin;
-alter table public.bookings add column mechanic_ids bigint[] not null default '{}';
-update public.bookings set mechanic_ids = array[assigned_mechanic_id]
-where assigned_mechanic_id is not null;
-update public.mechanics m set is_available = not exists (
-  select 1 from public.bookings b where m.id = any(b.mechanic_ids)
-);
+-- Convert single assignments once. Preserve manually unavailable mechanics and existing teams.
+do $upgrade$
+begin
+  if not exists (select from information_schema.columns where table_schema='public'
+    and table_name='bookings' and column_name='mechanic_ids') then
+    alter table public.bookings add column mechanic_ids bigint[] not null default '{}';
+    update public.bookings set mechanic_ids = array[assigned_mechanic_id]
+      where assigned_mechanic_id is not null and status not in ('Ready for Pickup','Completed','Cancelled');
+    update public.mechanics m set is_available=false
+      where exists (select from public.bookings b where m.id=any(b.mechanic_ids));
+  end if;
+end $upgrade$;
 
 -- Claim and release the whole team in the same transaction as the booking.
-create function public.sync_job_team() returns trigger language plpgsql
+create or replace function public.sync_job_team() returns trigger language plpgsql
 set search_path = public as $$
 declare
   previous bigint[] := '{}';
@@ -43,6 +48,9 @@ begin
   return new;
 end;
 $$;
+drop trigger if exists booking_team on public.bookings;
 create trigger booking_team before insert or update of status, mechanic_ids or delete on public.bookings
 for each row execute function public.sync_job_team();
+
+notify pgrst, 'reload schema';
 commit;

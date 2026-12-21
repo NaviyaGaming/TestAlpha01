@@ -25,9 +25,13 @@ export function AuthProvider({ children }) {
     refresh();
   }, [userId, session === undefined, refresh]);
 
+  const updateProfile = async fields => {
+    const updated = await api('/me', { method: 'PUT', body: fields });
+    setProfile(current => current?.id === updated.id ? updated : current);
+  };
   const loading = session === undefined || profile === undefined;
   const logout = async () => { localStorage.removeItem('chat_token'); await supabase.auth.signOut(); };
-  return <AuthCtx.Provider value={{ session, profile, loading, refresh, logout }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ session, profile, loading, refresh, updateProfile, logout }}>{children}</AuthCtx.Provider>;
 }
 
 export function Protected({ children }) {

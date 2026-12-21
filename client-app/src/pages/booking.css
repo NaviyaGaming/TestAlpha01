@@ -1,0 +1,59 @@
+.booking-head ol,.booking-head li,.booking-head button { display:flex; align-items:center; }
+.booking-head li+li:before { content:''; width:clamp(16px,3vw,54px); height:2px; margin:0 12px; background:var(--border); }
+.booking-head button { padding:5px 0; border:0; background:none; color:var(--primary); gap:9px; font:600 14px 'Inter Variable',sans-serif; cursor:pointer; }
+.booking-head button:disabled { color:var(--muted); cursor:default; }
+.booking-head button span { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--primary-soft); }
+.booking-head [aria-current] button { color:var(--primary); }
+.booking-head [aria-current] span { background:var(--primary); color:white; box-shadow:0 0 0 4px var(--primary-soft); }
+.booking-head [aria-current] ~ li span { background:var(--surface); border:1px solid var(--border); }
+.wizard .booking-form,.wizard .booking-review { padding:clamp(18px,2.5vw,36px); border-radius:18px; gap:24px; }
+.wizard h2 { letter-spacing:-.03em; }
+.wizard .garage-choice { width:min(100%,310px); }
+.wizard .body-types { border:none; display:grid; grid-template-columns:repeat(5,1fr); gap:12px; min-width:0; }
+.body-types legend { margin-bottom:10px; font-weight:600; }
+.body-types button { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:6px; padding:12px 0; background:var(--surface); border:1px solid var(--border); border-radius:12px; font:600 14px 'Inter Variable',sans-serif; cursor:pointer; color:var(--text); }
+.body-types svg { color:var(--muted); max-width:90%; }
+.body-types button:is(:hover,[aria-pressed=true]) { color:var(--primary); border-color:var(--primary); background:var(--primary-soft); }
+.body-types button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--primary); }
+.body-types button:is(:hover,[aria-pressed=true]) svg { color:inherit; }
+.wizard.booking-page .vehicle-fields { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.wizard.booking-page .vehicle-fields label:nth-child(n) { grid-column:auto; }
+.wizard .registration-fields { padding-top:22px; }
+.wizard .wizard-actions { padding-top:20px; border-top:1px solid var(--border); }
+.wizard .wizard-actions .btn { padding-inline:24px; }
+.wizard .vehicle-strip { padding-block:16px; overflow-wrap:anywhere; }
+.wizard .book-layout { margin-top:22px; grid-template-columns:1.25fr 1fr; }
+.wizard .book-layout > div { min-width:0; }
+.wizard .book-layout .cal-grid { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.wizard .cal-day { font:inherit; background:var(--surface); color:var(--text); }
+.wizard .cal-day.selected { background:var(--primary); color:white; }
+.wizard .time-slot { padding:12px 4px; font:600 13px 'Inter Variable',sans-serif; }
+.wizard .summary-item { padding:14px 0; }
+.wizard .summary-item strong { text-align:right; }
+.wizard .summary-item:last-of-type { border:none; }
+.wizard .booking-review { max-width:800px; margin:auto; }
+.wizard .booking-review > p { margin-block:20px; }
+.wizard .appointment-line { background:var(--primary-soft); color:var(--primary); padding:18px; border-radius:10px; margin:20px 0; }
+.wizard .link:disabled { opacity:.55; cursor:default; }
+@media (max-width:1000px) {
+  .wizard .book-layout { grid-template-columns:1fr; gap:0; }
+  .wizard.booking-page .vehicle-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:700px) {
+  .wizard .body-types { gap:6px; }
+  .body-types button { min-width:0; font-size:clamp(10px,2.8vw,13px); padding:7px 0; gap:0; }
+  .wizard .garage-choice,.wizard .wizard-actions .btn { width:100%; }
+  .wizard .cal-grid { gap:3px; }
+  .wizard .cal-day { min-height:40px; padding:2px; }
+  .wizard .service-cart .btn { width:auto; }
+  .wizard .time-slots { grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); }
+  .wizard .booking-form { gap:18px; }
+}
+@media (max-width:500px) {
+  .wizard.booking-page .vehicle-fields,.wizard.booking-page .registration-fields .filter-box { grid-template-columns:1fr; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .wizard .body-types button { transition:background .18s, border-color .18s; }
+  .wizard :is(.booking-form,.vehicle-strip,.book-layout,.booking-review) { animation:booking-in .22s ease-out; }
+}
+@keyframes booking-in { from { opacity:.25; transform:translateY(6px); } }

@@ -6,11 +6,12 @@ import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import {
   SLOTS, STATUSES, MECHANIC_STATUSES, CANCELLABLE, NEEDS_MECHANIC,
-  dateError, nextServiceMileage, money, toCsv, clean, monthRange, slotStarted, today,
+  dateError, toCsv, clean, monthRange, slotStarted, today,
 } from './logic.js';
-import { invoicePdf, sendMail, esc } from './docs.js';
+import { invoicePdf } from './docs.js';
+import { notify } from './email.js';
 
-const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, APP_URL = 'http://localhost:5173', CORS_ORIGINS = '', TRUST_PROXY } = process.env;
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, CORS_ORIGINS = '', TRUST_PROXY } = process.env;
 // All "today", slot and dashboard dates are the shop's local time, wherever the API is hosted.
 process.env.TZ = process.env.SHOP_TZ || 'Asia/Colombo';
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -196,6 +197,7 @@ app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
     .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select('*, ' + JOB_PARTS).maybeSingle();
   if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
   const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
+  void notify('reschedule', updated, req.user);
   res.json(invoiceFor(updated));
 });
 
@@ -240,13 +242,7 @@ app.post('/api/bookings', auth, async (req, res) => {
   if (error) throw error;
   if (saved && data.vehicle_mileage > saved.mileage) must(await db.from('vehicles').update({ mileage: data.vehicle_mileage }).eq('id', saved.id));
 
-  sendMail(req.user.email, `Booking Confirmed - Invoice #INV-${data.id}`, `
-    <h2>Your service is booked!</h2>
-    <p><strong>Date:</strong> ${esc(date)} &nbsp; <strong>Time:</strong> ${esc(time)}</p>
-    <p><strong>Vehicle:</strong> ${esc(vehicleDetails)}<br><strong>Service:</strong> ${esc(pkg.service_name)}<br>
-    <strong>Amount:</strong> ${money(pkg.price)} (payable at the service center)</p>
-    <p>You can download your invoice anytime from <a href="${APP_URL}/history">My Service History</a>.</p>
-    <p>Best Regards,<br>TorquePoint Team</p>`);
+  void notify('booking', data, req.user);
   res.status(201).json(presentBooking(data));
 });
 
@@ -256,6 +252,7 @@ app.post('/api/bookings/:id/cancel', auth, lockedJob(async (req, res) => {
   if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
   if (invoiceFor(b).parts.length) fail(409, 'Parts have been issued for this vehicle. Contact the workshop to arrange a return before cancellation.');
   if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
+  void notify('cancel', b, req.user);
   res.json({ message: 'Booking cancelled.' });
 }));
 
@@ -289,13 +286,6 @@ async function claimMechanic() {
   }
   return null;
 }
-
-const STATUS_EMAIL = {
-  'Vehicle Received': v => `Your ${v} has been received at our service center. We will begin work soon!`,
-  'Awaiting Parts': v => `We are currently awaiting parts for your ${v}. We will notify you when work resumes.`,
-  'In Progress': v => `Service is now in progress for your ${v}. Our mechanics are on the job!`,
-  'Ready for Pickup': v => `Great news! Your ${v} is ready for pickup. Please visit us at your earliest convenience.`,
-};
 
 function teamIds(b) {
   return b.mechanic_ids ?? (b.assigned_mechanic_id ? [b.assigned_mechanic_id] : []);
@@ -378,25 +368,8 @@ app.patch('/api/bookings/:id/status', auth, role('admin', 'staff', 'mechanic'), 
     fail(409, 'Someone else just changed this job. Refresh and try again.');
   }
 
-  const v = esc(b.vehicle_details), to = b.profiles.email;
-  if (status === 'Completed') {
-    sendMail(to, 'Thank you for choosing TorquePoint!', `
-      <h2>Thank you, ${esc(b.profiles.name || 'Valued Customer')}!</h2>
-      <p>We hope you are satisfied with the service provided for your ${v}.</p>
-      <div style="background:#F8FAFC;border-left:4px solid #0052CC;padding:16px;margin:20px 0">
-        <h3 style="margin:0 0 8px">Maintenance Reminder</h3>
-        <p style="margin:0">Current Mileage: <strong>${b.vehicle_mileage} km</strong></p>
-        <p style="margin:4px 0 0">Next Recommended Service (${esc(b.service_name)}):
-          <strong style="color:#0052CC">${nextServiceMileage(b.service_name, b.vehicle_mileage)} km</strong></p>
-      </div>
-      <p><a href="${APP_URL}/rate/${b.id}" style="background:#0052CC;color:#fff;padding:12px 24px;text-decoration:none;border-radius:8px">Rate Our Service</a></p>
-      <p>Best Regards,<br>TorquePoint Team</p>`);
-  } else if (STATUS_EMAIL[status]) {
-    sendMail(to, `TorquePoint Update: ${status}`, `
-      <h2>Service Status Update</h2><p>${STATUS_EMAIL[status](v)}</p>
-      <p>Appointment: ${esc(b.booking_date)} at ${esc(b.booking_time)}</p>
-      <p>Best Regards,<br>TorquePoint Team</p>`);
-  }
+  const emailStatus = await notify('status', { ...b, status }, b.profiles);
+  if (emailStatus !== 'accepted') message += ' Customer email was not sent.';
   res.json({ message });
 }));
 
@@ -421,12 +394,10 @@ app.post('/api/admin/bookings/:id/paid', desk, lockedJob(async (req, res) => {
   const paid = must(await db.from('bookings').update(paymentFields(invoice)).eq('id', b.id)
     .neq('status', 'Cancelled').is('paid_at', null).select().maybeSingle());
   if (!paid) fail(400, 'Already marked as paid.');
-  const pdf = await invoicePdf(invoiceFor(paid), b.profiles);
-  sendMail(b.profiles.email, `Payment Received - Invoice #INV-${b.id}`,
-    `<h2>Thank you for your payment!</h2><p>We received ${money(paid.price)} for ${esc(b.service_name)} (${esc(b.vehicle_details)}).</p>
-     <p>Your paid invoice is attached.</p><p>Best Regards,<br>TorquePoint Team</p>`,
-    [{ filename: `TorquePoint-Invoice-${b.id}.pdf`, content: pdf }]);
-  res.json({ message: 'Marked as paid. Invoice emailed to the customer.' });
+  const emailStatus = await notify('payment', invoiceFor(paid), b.profiles);
+  res.json({ emailStatus, message: emailStatus === 'accepted'
+    ? 'Marked as paid. Invoice accepted by the email server.'
+    : 'Marked as paid. Email not sent. The invoice is available in Service History.' });
 }));
 
 // ponytail: filters in memory over all bookings; move search/status into SQL if bookings reach tens of thousands.
@@ -459,12 +430,8 @@ app.post('/api/admin/bookings/:id/updates', desk, async (req, res) => {
   if (b.status === 'Cancelled') fail(400, 'This booking was cancelled.');
   const row = must(await db.from('job_updates')
     .insert({ booking_id: b.id, message, author: req.user.name || req.user.email }).select(UPDATE_FIELDS).single());
-  sendMail(b.profiles.email, `TorquePoint Update - #INV-${b.id}`, `
-    <h2>Update on your ${esc(b.vehicle_details)}</h2>
-    <p style="white-space:pre-wrap">${esc(message)}</p>
-    <p>Status: <strong>${esc(b.status)}</strong> · <a href="${APP_URL}/history">My Service History</a></p>
-    <p>Best Regards,<br>TorquePoint Team</p>`);
-  res.status(201).json(row);
+  const emailStatus = await notify('update', b, b.profiles, row.message);
+  res.status(201).json({ ...row, emailStatus });
 });
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {

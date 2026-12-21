@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --env-file=.env --watch index.js",
     "start": "node --env-file=.env index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "mail:check": "node --env-file=.env verify-email.js"
   },
   "engines": {
     "node": ">=22.13.0"

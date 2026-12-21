@@ -1,7 +1,6 @@
 import { presentBooking } from './booking-items.js';
-// Invoice PDF + outgoing email.
+// Invoice PDF.
 import PDFDocument from 'pdfkit';
-import nodemailer from 'nodemailer';
 import { fileURLToPath } from 'node:url';
 import { money } from './logic.js';
 
@@ -79,23 +78,3 @@ export function invoicePdf(b, customer) {
     doc.end();
   });
 }
-
-const smtp = process.env.SMTP_HOST && nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 587),
-  secure: Number(process.env.SMTP_PORT) === 465,
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-});
-
-// Never throws: a failed email must not fail the request that triggered it.
-export async function sendMail(to, subject, html, attachments) {
-  if (!smtp) return console.warn(`[mail] SMTP not configured, skipped "${subject}" to ${to}`);
-  try {
-    await smtp.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to, subject, html, attachments });
-  } catch (e) {
-    console.error('[mail] failed:', e.message);
-  }
-}
-
-// Escape values interpolated into email HTML.
-export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

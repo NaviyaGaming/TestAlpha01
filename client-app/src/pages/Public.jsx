@@ -2,61 +2,13 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
-import { Header, ChatWidget } from '../components';
-
-const openChat = () => window.dispatchEvent(new Event('open-chat'));
-
-export function Home() {
-  const { profile } = useAuth();
-  return <>
-    <Header />
-    <main>
-      <section className="hero-home">
-        <div className="small-title">Vehicle Service Management System</div>
-        <h1>Every Vehicle Has a <span>Torque Point.</span></h1>
-        <p>Book, track and manage every service — from a routine oil change to a full engine overhaul — through one connected system built for precision.</p>
-        <div className="row">
-          <Link to={profile ? '/services' : '/login'} className="btn btn-lg">Get Started</Link>
-          <a href="#about" className="btn btn-outline btn-lg">Learn More</a>
-        </div>
-      </section>
-
-      <section id="about" className="container section">
-        <div className="small-title">About the System</div>
-        <h2>Built to Run a Service Center Like Clockwork</h2>
-        <p className="muted">Customers book online, technicians track jobs bay-by-bay, and managers see the whole workshop at a glance — from intake to invoice.</p>
-        <div className="features">
-          {[['fa-calendar-check', 'Online Booking', 'Pick a service and a time slot without a single phone call.'],
-            ['fa-gauge-high', 'Live Job Tracking', "Every vehicle's status updates from check-in to final inspection."],
-            ['fa-file-invoice', 'Invoices & History', 'Download invoices and keep full service records in one place.']]
-            .map(([icon, title, text]) => (
-              <div key={title} className="card feature"><i className={'fa-solid ' + icon} /><h3>{title}</h3><p className="muted">{text}</p></div>
-            ))}
-        </div>
-      </section>
-
-      <section id="contact" className="container section">
-        <div className="small-title">Get in Touch</div>
-        <h2>Bring Your Vehicle to Torque Point</h2>
-        <div className="features">
-          <div className="card feature"><i className="fa-solid fa-location-dot" /><h3>Visit the Workshop</h3><p className="muted">124 Galle Road, Colombo, Sri Lanka</p></div>
-          <div className="card feature"><i className="fa-solid fa-phone" /><h3>Call the Service Desk</h3><p className="muted">+94 11 234 5678</p></div>
-          <div className="card feature"><i className="fa-solid fa-comments" /><h3>Chat With Us</h3><button className="btn" onClick={openChat}><i className="fa-solid fa-comments" /> Start a live chat</button></div>
-        </div>
-      </section>
-      <footer className="footer">© TorquePoint — Vehicle Service Management System</footer>
-    </main>
-    <ChatWidget />
-  </>;
-}
-
 function AuthShell({ title, subtitle, children }) {
   return (
     <div className="auth-page">
       <div className="auth-left">
-        <Link to="/" className="brand light"><img src="/logo.png" alt="" /><h2>Torque<span>Point</span></h2></Link>
-        <div className="tagline">Precision service, tracked end to end.</div>
-        <p>Book services, follow your repair status live and keep every invoice in one place.</p>
+        <Link to="/" className="brand light"><img src="/torquepoint-192.png" alt="" /><h2>Torque<span>Point</span></h2></Link>
+        <div className="tagline">Expert care.<br /><span>Every mile.</span></div>
+        <p>From your first booking to your latest invoice, keep track of every visit.</p>
       </div>
       <div className="auth-right">
         <div className="auth-form">
@@ -89,7 +41,7 @@ function PasswordInput(props) {
   return (
     <div className="input-wrap">
       <input type={show ? 'text' : 'password'} {...props} />
-      <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label="Show password">
+      <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'}>
         <i className={'fa-regular ' + (show ? 'fa-eye-slash' : 'fa-eye')} />
       </button>
     </div>
@@ -165,12 +117,12 @@ export function Register() {
   );
 
   return (
-    <AuthShell title="Create your account" subtitle="Get started in less than a minute.">
+    <AuthShell title="Create your account" subtitle="Save your vehicles, book services and track repairs.">
       <GoogleButton onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/services' } })} />
       <form onSubmit={submit} className="stack">
-        <label>Full Name<input name="name" required maxLength={100} /></label>
+        <label>Full Name<input name="name" autoComplete="name" required maxLength={100} /></label>
         <label>Email Address<input name="email" type="email" required autoComplete="email" /></label>
-        <label>Phone Number (Optional)<input name="phone" maxLength={30} /></label>
+        <label>Phone Number (Optional)<input name="phone" type="tel" autoComplete="tel" maxLength={30} /></label>
         <label>Password<PasswordInput name="password" required minLength={6} autoComplete="new-password" /></label>
         <label>Confirm Password<PasswordInput name="confirm" required autoComplete="new-password" /></label>
         {error && <p className="alert">{error}</p>}

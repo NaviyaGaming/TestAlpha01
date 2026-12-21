@@ -24,10 +24,22 @@ export function Select({ value: controlled, onChange: report, options = [], plac
   const starts = o => String(o.label).toLowerCase().startsWith(q);
   const shown = q ? items.filter(o => String(o.label).toLowerCase().includes(q)).sort((a, b) => starts(b) - starts(a)) : items;
 
+  const hasSwatches = items.some(item => item.swatch);
+  if (hasSwatches && allowCustom && q && !shown.some(item => item.label.toLowerCase() === q)) {
+    shown.unshift({ value: query.trim(), label: `Use “${query.trim()}”` });
+  }
+
   const place = () => {
     const r = wrap.current.getBoundingClientRect();
-    const below = innerHeight - r.bottom, up = below < 240 && r.top > below;
-    setPos({ left: r.left, width: Math.max(r.width, 180), ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }), maxHeight: Math.min(300, (up ? r.top : below) - 16) });
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop || 0;
+    const bottom = top + (viewport?.height || innerHeight);
+    const width = Math.min(Math.max(r.width, 180), innerWidth - 24);
+    const left = Math.max(12, Math.min(r.left, innerWidth - width - 12));
+    const below = bottom - r.bottom, above = r.top - top;
+    const up = below < 240 && above > below;
+    setPos({ left, width, ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+      maxHeight: Math.max(0, Math.min(hasSwatches ? 214 : 300, (up ? above : below) - 16)) });
   };
   const show = () => { if (disabled || open) return; place(); setOpen(true); setActive(Math.max(0, items.indexOf(current))); };
   const close = () => { setOpen(false); setQuery(null); };
@@ -39,7 +51,12 @@ export function Select({ value: controlled, onChange: report, options = [], plac
     const down = e => !wrap.current.contains(e.target) && !list.current?.contains(e.target) && close();
     const move = e => !list.current?.contains(e.target) && place();
     addEventListener('pointerdown', down); addEventListener('scroll', move, true); addEventListener('resize', place);
-    return () => { removeEventListener('pointerdown', down); removeEventListener('scroll', move, true); removeEventListener('resize', place); };
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
+      removeEventListener('pointerdown', down); removeEventListener('scroll', move, true); removeEventListener('resize', place); };
   }, [open]);
   useEffect(() => {
     const form = wrap.current.closest('form'), clear = () => setOwn('');
@@ -72,6 +89,7 @@ export function Select({ value: controlled, onChange: report, options = [], plac
 
   return (
     <div ref={wrap} className={'select' + (open ? ' open' : '') + (disabled ? ' disabled' : '') + ' ' + className}>
+      {current?.icon}
       {typing ? (
         <input ref={field} {...a11y} name={name} required={required} maxLength={maxLength} autoComplete="off" placeholder={placeholder}
           value={query ?? (current ? current.label : value)}
@@ -96,7 +114,7 @@ export function Select({ value: controlled, onChange: report, options = [], plac
             <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={o === current}
               className={(i === active ? 'active' : '') + (o === current ? ' chosen' : '')}
               onMouseEnter={() => setActive(i)} onClick={() => pick(o)}>
-              <span>{o.label}</span>{o === current && <i className="fa-solid fa-check" aria-hidden="true" />}
+              <span>{o.icon}{o.swatch && <span className="select-swatch" aria-hidden="true" style={{ backgroundColor: o.swatch }} />}{o.label}</span>{o === current && <i className="fa-solid fa-check" aria-hidden="true" />}
             </li>
           ))}
           {!shown.length && <li className="select-empty">{allowCustom && q ? `Use "${query.trim()}"` : 'No matches'}</li>}

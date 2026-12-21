@@ -104,7 +104,9 @@ function JobUpdates({ job }) {
       const row = await api(`/admin/bookings/${job.id}/updates`, { method: 'POST', body: { message: text } });
       setList(l => [row, ...(l || [])]);
       setText('');
-      setNotice(`Update sent to ${job.profiles?.email}.`);
+      setNotice(row.emailStatus === 'accepted'
+        ? 'Update saved. The email server accepted the message.'
+        : 'Update saved in Service History. Email was not sent.');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -116,7 +118,7 @@ function JobUpdates({ job }) {
       </label>
       <div className="row">{QUICK.map(([label, message]) => <button type="button" className="chip" key={label} onClick={() => setText(message)}>{label}</button>)}</div>
       <div className="row between">
-        <span className="muted small">Emailed to the customer and shown in their service history.</span>
+        <span className="muted small">Saved in Service History and emailed when available.</span>
         <button className="btn" disabled={busy || !text.trim()}><i className="fa-solid fa-paper-plane" /> {busy ? 'Sending...' : 'Send update'}</button>
       </div>
     </form>}

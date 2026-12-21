@@ -67,7 +67,7 @@ Run [005_staff_role.sql](supabase/migrations/005_staff_role.sql) once on an exis
 
 ## Staff job cards
 
-Open **Job Cards** to search jobs, filter by status pills, change status or manage payments. Each job is a colour-coded card; click it to open the job popup with three tabs: **Overview** (customer, vehicle, mechanics, invoice), **Parts** (admins add or return spare parts) and **Customer updates** (write a message or pick a quick template; it is emailed to the customer and listed in their My Service History). The box and bell icons on a card open those tabs directly. Customer updates need [007_job_updates.sql](supabase/migrations/007_job_updates.sql): run it once in the Supabase SQL Editor (safe to run again), or My Service History will fail to load.
+Open **Job Cards** to search jobs, filter by status pills, change status or manage payments. Each job is a colour-coded card; click it to open the job popup with three tabs: **Overview** (customer, vehicle, mechanics, invoice), **Parts** (admins add or return spare parts) and **Customer updates** (write a message or pick a quick template; it appears in My Service History and the app reports whether the SMTP server accepted the email). The box and bell icons on a card open those tabs directly. Customer updates need [007_job_updates.sql](supabase/migrations/007_job_updates.sql): run it once in the Supabase SQL Editor (safe to run again), or My Service History will fail to load.
 
 The blocked-dates **Calendar** now lives under **Settings** in the sidebar. Use **Export CSV** under **Most Popular Services** on the Dashboard to download all bookings except cancelled ones. Completed cards have a green stripe. **Services** lists packages alphabetically with model, search and price controls.
 
@@ -108,3 +108,13 @@ To load a parts list, save it as a CSV with the export's columns (`SKU, Name, Ca
 - **One flow from drop-off to handover:** Booked → Inspection → Approval → In work → Quality check → Ready → Delivered. Each job card shows the next step as a single button.
 - **Little typing.** Check-in takes 4 steps: find the plate, choose Service or Repair, record the condition (odometer, fuel, belongings, damage map), then pick a mechanic. The best skill match is pre-selected. Mechanics rate each inspection point Good, Soon or Urgent, and a flagged point offers its repair in one tap.
 - Data is saved in the browser. Open a second tab to work as the admin and a mechanic side by side. The circular-arrow button in the top bar resets the demo.
+
+## Customer email
+
+The API sends booking confirmations, reschedules, cancellations, workshop status changes, staff messages and payment receipts. Receipts include the paid PDF invoice. Supabase Auth handles sign-up verification separately.
+
+1. Configure the ignored `server/.env`. For Gmail use `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` set to the sending account and `SMTP_PASS` set to a new app password for that account. Keep credentials out of Git. Leave `MAIL_FROM` blank to use the sending address.
+2. Set `APP_URL` to the public customer site origin when deploying. Localhost links are omitted from email.
+3. From the repository root, run `npm --prefix server run mail:check` to verify SMTP sign-in without sending mail. Restart the API after changing its environment.
+
+Email is best effort. Delivery failures do not undo saved changes, and there is no automatic retry. SMTP acceptance does not guarantee inbox delivery. Leave `SMTP_PASS` blank to disable sending during local development.

@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import nodemailer from 'nodemailer';
+import { createNotifier, renderNotification, smtpTransport } from './email.js';
+import { STATUSES } from './logic.js';
+import { paymentFields, presentBooking } from './booking-items.js';
+
+const env = { SMTP_USER: 'shop@example.org', APP_URL: 'https://shop.example.org' };
+const customer = { name: 'Alex & Sam', email: 'owner@example.org' };
+const job = {
+  id: 17, service_name: 'Oil & filter', price: 5500.10, est_time: '1 hour',
+  vehicle_details: 'Toyota <Corolla>', vehicle_mileage: 12000, status: 'Booked',
+  booking_date: '2026-12-22', booking_time: '09:00 AM - 11:00 AM', created_at: '2026-12-01',
+};
+
+test('Gmail uses TLS and missing credentials disable the transport', () => {
+  assert.equal(smtpTransport({ ...env, SMTP_HOST: 'smtp.gmail.com' }), null);
+  const smtp = smtpTransport({ ...env, SMTP_HOST: 'smtp.gmail.com', SMTP_PASS: 'test only' });
+  assert.equal(smtp.options.port, 587);
+  assert.equal(smtp.options.requireTLS, true);
+  smtp.close();
+});
+
+test('appointment events and every staff status have text and HTML versions', () => {
+  for (const event of ['booking','cancel','reschedule']) {
+    const mail = renderNotification(event, job, customer, '', env.APP_URL);
+    assert.match(mail.text, /2026-12-22/);
+    assert.match(mail.subject, /INV-17/);
+    assert.match(mail.html, /Toyota &lt;Corolla&gt;/);
+    assert.match(mail.html, /https:\/\/shop.example.org\/history/);
+  }
+  for (const status of STATUSES) {
+    const mail = renderNotification('status', { ...job, status }, customer, '', env.APP_URL);
+    assert.ok(mail.subject.includes(status));
+    assert.doesNotMatch(mail.html, /undefined|NaN/);
+    if (status === 'Completed') {
+      assert.match(mail.text, /17000 km/);
+      assert.match(mail.html, /\/rate\/17/);
+    }
+  }
+});
+
+test('workshop messages are escaped and local links stay out of customer emails', () => {
+  const message = '<img src=x>\nReady & checked';
+  const mail = renderNotification('update', job, customer, message);
+  assert.ok(mail.text.includes(message));
+  assert.match(mail.html, /&lt;img src=x&gt;<br>Ready &amp; checked/);
+  assert.doesNotMatch(mail.html + mail.text, /localhost/);
+});
+
+test('SMTP errors and skipped mail are distinct and never reverse a transaction', async () => {
+  assert.equal(await createNotifier(env)('booking', job, customer), 'disabled');
+  const failing = createNotifier(env, { sendMail: async () => { throw Error('offline'); } });
+  assert.equal(await failing('booking', job, customer), 'failed');
+  assert.equal(await failing('booking', job, null), 'failed');
+});
+
+test('paid email contains a real PDF and the saved prices, delivered only to an in-memory transport', async () => {
+  const invoice = presentBooking(job, [{ issue: 1, sku: 'OF-1', name: 'Oil filter', quantity: 2, unitPrice: 65025 }]);
+  const paid = presentBooking({ ...job, ...paymentFields(invoice) });
+  const memory = nodemailer.createTransport({ streamTransport: true, buffer: true });
+  let result;
+  const notify = createNotifier(env, { sendMail: async mail => {
+    assert.match(mail.text, /Rs. 1,300.50/);
+    assert.match(mail.text, /Rs. 6,800.60/);
+    assert.equal(mail.attachments[0].content.subarray(0, 4).toString(), '%PDF');
+    result = await memory.sendMail(mail);
+    return { accepted: result.envelope.to };
+  } });
+  assert.equal(await notify('payment', paid, customer), 'accepted');
+  assert.deepEqual(result.envelope.to, [customer.email]);
+  assert.match(result.message.toString(), /TorquePoint-Invoice-17.pdf/);
+  assert.match(result.message.toString(), /application\/pdf/);
+});

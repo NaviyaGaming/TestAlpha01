@@ -1,0 +1,95 @@
+/* Keep chat usable when a keyboard or a short landscape viewport reduces the available space. */
+.chat-fab { display:grid; place-items:center; }
+.chat-panel { max-height:calc(100dvh - 106px); overflow:auto; overscroll-behavior:contain; }
+.chat-panel .chat-log { min-height:80px; }
+.chat-panel .composer input { min-width:0; }
+.account-menu,.row-menu { max-height:calc(100dvh - 86px); overflow:auto; overscroll-behavior:contain; }
+@media (max-width:1100px) {
+  html { scroll-padding-block:76px 24px; }
+  .header-inner { gap:12px; padding-inline:16px; grid-template-columns:auto 1fr auto; }
+  .header-inner .nav { justify-self:center; }
+  .header-inner .account { padding-left:52px; }
+  .account-btn { padding:4px; width:44px; }
+  .account-name,.account-btn > i.fa-solid { display:none; }
+  .nav a { padding:9px 12px; }
+  .account-menu :is(a,button),.row-menu > :is(a,button),.select-menu li,.btn,.btn-sm,.icon-btn,.stars button { min-height:44px; }
+  .icon-btn,.eye { width:44px; height:44px; }
+  .stars button { width:44px; min-width:0; }
+  .input-wrap input { padding-right:50px; }
+  .eye { right:2px; }
+  input:not(.select-proxy),textarea,select,.select > input,.select > button { font-size:16px; min-height:44px; }
+  .chat-fab { width:48px; height:48px; right:14px; bottom:16px; }
+  .chat-panel.card { right:12px; bottom:74px; max-height:calc(100dvh - 86px); max-width:calc(100vw - 24px); padding:14px; }
+  /* The account button reserves space for this control beside it. */
+  body:has(.nav) .chat-fab { top:10px; bottom:auto; right:68px; width:44px; height:44px; background:var(--primary-soft); color:var(--primary); box-shadow:none; }
+  body:has(.nav) .chat-panel { top:68px; bottom:auto; max-height:calc(100dvh - 80px); }
+  .toast { max-width:calc(100vw - 32px); right:16px; overflow-wrap:anywhere; }
+  .history-table td { overflow-wrap:anywhere; }
+  .history-table td[data-label="Vehicle"] { padding-right:42px; }
+  .row-menu { max-height:min(174px,calc(100dvh - 20px)); }
+  .service-tools h2 { flex-basis:100%; }
+  .service-tools input { flex:1 1 240px; }
+  .wizard .cal-nav { width:44px; height:44px; }
+}
+@media (max-width:900px) {
+  .auth-page { flex-direction:column; background:var(--surface); min-height:100dvh; }
+  .auth-left { display:flex; flex:none; padding:20px; align-items:center; }
+  .auth-left :is(.tagline,p) { display:none; }
+  .auth-right { padding:28px 20px; align-items:flex-start; }
+  .auth-form { max-width:460px; }
+  .auth-form h1 { font-size:25px; }
+}
+@media (max-width:760px) {
+  html:has(.nav) { scroll-padding-block:66px calc(78px + env(safe-area-inset-bottom)); }
+  .header-inner { grid-template-columns:1fr auto; padding-inline:12px; gap:4px; }
+  .header-inner .nav { justify-self:stretch; }
+  .nav a { min-height:48px; padding:5px 2px; font-size:12px; }
+  body:has(.nav) .chat-fab { top:6px; right:64px; }
+  body:has(.nav) .chat-panel { top:60px; max-height:calc(100dvh - 132px - env(safe-area-inset-bottom)); }
+  .chat-panel .row input { flex-basis:110px; }
+  .tracking-page .page-head { gap:12px; }
+  .history-table .track-link,.history-table .bill-open,.wizard .link { min-height:44px; }
+  .history-table td[data-label="Vehicle"] { padding-right:0; grid-column:1/-1; }
+  .history-table td[data-label="Job"],.history-table td[data-label="Services"] { grid-column:1/-1; }
+  .history-table td[data-label="Status"] { grid-column:1/-1; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .history-table td[data-label="Status"]::before { display:none; }
+  .history-table .track-link { margin-top:0; }
+  .history-table tr { gap:10px; }
+  .wizard .service-cart { max-height:40dvh; }
+  .wizard .vehicle-strip { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; font-size:13px; }
+  .wizard .vehicle-strip strong { font-weight:500; }
+  .wizard .vehicle-strip .link { font-size:13px; }
+  .wizard .service-tools { margin-top:16px; }
+  .wizard .service-line { scroll-margin-bottom:110px; }
+  .wizard .service-cart .row { flex-wrap:nowrap; }
+  .wizard .service-cart .btn { padding-inline:12px; }
+  .center-card { padding:18px; overflow-wrap:anywhere; }
+  .center-card .btn { width:100%; white-space:normal; }
+  .garage-page form.card { padding:16px; }
+}
+@media (max-width:420px) {
+  .header-inner .brand { gap:6px; }
+  .header-inner .brand h2 { font-size:18px; }
+  .header-inner .brand img { height:36px; }
+  .chat-panel .row input { flex-basis:100%; }
+  .wizard .service-cart .btn { font-size:13px; padding-inline:8px; }
+  .tracking-page .page-head .btn { width:100%; }
+  .tracking-page .tracker-sync { font-size:12px; }
+}
+@media (max-height:520px) {
+  body:has(.nav) .chat-panel { max-height:calc(100dvh - 70px); top:60px; }
+  .chat-panel .chat-log { min-height:64px; }
+  .wizard .service-cart { max-height:none; }
+}
+
+@media (max-width:700px) and (min-height:521px) {
+  .wizard .service-cart:not(:has(details[open])) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; }
+  .wizard .service-cart:not(:has(details[open])) .link { display:none; }
+  .wizard .cart-review summary { font-size:13px; }
+  .wizard .cart-review strong { white-space:normal; }
+  .wizard .service-cart .btn { font-size:13px; }
+}
+@media (max-width:370px) {
+  .wizard .service-cart:not(:has(details[open])) { grid-template-columns:1fr; }
+  .wizard .service-cart:not(:has(details[open])) .btn { width:100%; }
+}

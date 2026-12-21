@@ -7,13 +7,17 @@ import { API_BASE } from './api';
 export function Brand({ to = '/', suffix }) {
   return (
     <Link to={to} className="brand">
-      <img src="/logo.png" alt="" />
+      <img src="/torquepoint-192.png" alt="" />
       <h2>Torque<span>Point</span>{suffix && <small> {suffix}</small>}</h2>
     </Link>
   );
 }
 
-const NAV = [['/services', 'fa-wrench', 'Book Service'], ['/garage', 'fa-warehouse', 'My Garage'], ['/history', 'fa-clock-rotate-left', 'History']];
+const NAV = [
+  ['/services', 'M21 7a6 6 0 0 1-8 6L6 20a2 2 0 0 1-3-3l7-7a6 6 0 0 1 7-8l-4 4 4 4 4-4Z', 'Book Service'],
+  ['/garage', 'M3 21V8l9-5 9 5v13M7 21V11h10v10M7 15h10M7 19h10', 'My Garage'],
+  ['/history', 'M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2', 'History'],
+];
 
 export function Header() {
   const { profile, logout } = useAuth();
@@ -35,10 +39,15 @@ export function Header() {
         <Brand />
         {profile ? <>
           <nav className="nav" aria-label="Main">
-            {NAV.map(([to, icon, label]) => <NavLink key={to} to={to}><i className={'fa-solid ' + icon} aria-hidden="true" /><span>{label}</span></NavLink>)}
+            {NAV.map(([to, path, label]) => <NavLink key={to} to={to}>
+              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" aria-hidden="true">
+                <path d={path} />
+              </svg>
+              <span>{label}</span>
+            </NavLink>)}
           </nav>
           <div className="account" ref={box}>
-            <button className="account-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
+            <button className="account-btn" aria-label="Account menu" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>
               <span className="avatar">{initials(profile.name || profile.email)}</span>
               <span className="account-name">{name.split(' ')[0]}</span>
               <i className="fa-solid fa-chevron-down" aria-hidden="true" />
@@ -80,9 +89,10 @@ export function MonthCalendar({ month, setMonth, dayProps }) {
           const date = `${month}-${String(i + 1).padStart(2, '0')}`;
           const { className = '', onClick, children } = dayProps(date);
           return (
-            <div key={date} className={'cal-day ' + className} onClick={onClick}>
+            <button key={date} type="button" disabled={!onClick} aria-label={date}
+              aria-pressed={className.includes('selected')} className={'cal-day ' + className} onClick={onClick}>
               <span className="cal-day-num">{i + 1}</span>{children}
-            </div>
+            </button>
           );
         })}
       </div>
@@ -121,8 +131,13 @@ export function ChatWidget() {
 
   useEffect(() => {
     const show = () => setOpen(true);
+    const close = e => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', close);
     window.addEventListener('open-chat', show);
-    return () => window.removeEventListener('open-chat', show);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('open-chat', show);
+    };
   }, []);
 
   const reset = () => { localStorage.removeItem('chat_token'); setToken(null); setMessages([]); lastId.current = 0; };
@@ -163,8 +178,10 @@ export function ChatWidget() {
 
   const [first = '', ...rest] = (profile?.name || '').split(' ');
   return <>
-    <button className="chat-fab" onClick={() => setOpen(o => !o)} aria-label="Chat with us">
-      <i className={'fa-solid ' + (open ? 'fa-xmark' : 'fa-comments')} />
+    <button className="chat-fab" onClick={() => setOpen(o => !o)} aria-label="Chat with us" aria-expanded={open}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={open ? 'M6 6l12 12M18 6L6 18' : 'M21 11a9 9 0 0 1-13 8l-6 2 2-6a9 9 0 1 1 17-4Z M8 10h8 M8 14h5'} />
+      </svg>
     </button>
     {open && (
       <div className="chat-panel card">

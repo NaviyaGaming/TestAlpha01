@@ -3,6 +3,7 @@
   "configurations": [
     { "name": "client", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "client-app", "run", "dev"], "port": 5173 },
     { "name": "server", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "server", "start"], "port": 4100 },
-    { "name": "admin", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "admin-app", "run", "dev"], "port": 5174 }
+    { "name": "admin", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "admin-app", "run", "dev"], "port": 5174 },
+    { "name": "staff", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "staff-app", "run", "dev"], "port": 5175 }
   ]
 }

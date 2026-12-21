@@ -99,3 +99,12 @@ Unpaid parts are stored in the `job_parts` table. Marking a job paid stores the 
 Stock, its movement log and unpaid job parts live in Supabase (`parts`, `part_movements` and `job_parts`). Run [006_inventory.sql](supabase/migrations/006_inventory.sql) in the SQL Editor, for new and existing databases. It is safe to run again after updates. Only the API can read or write these tables. Every stock change runs through the `inventory_save` database function, so checks and writes happen in one transaction. CSV export covers the part list, including archived items, and does not contain movement history.
 
 To load a parts list, save it as a CSV with the export's columns (`SKU, Name, Category, Supplier, Shelf, In stock, Minimum, Cost (Rs), Selling price (Rs)`; Status is ignored), then from `server/` run `node --env-file=.env import-parts.js parts.csv`. New SKUs are added. Existing SKUs get their details updated, and their stock is set to **In stock** as a logged count. If any row is invalid, nothing is imported and every bad row is listed.
+
+## New staff app (prototype)
+
+`staff-app/` is a clickable rebuild of the staff side. It replaces the old admin app and uses demo data only: no Supabase and no API. Run it with `npm --prefix staff-app install`, then `npm run dev:staff`, and open http://localhost:5175. Test the rules with `npm --prefix staff-app test`.
+
+- **Two roles, email and password, no Google.** The admin adds each mechanic on **Mechanics**: name, email, phone, password and skills. Mechanics get a phone-sized screen showing only their own vehicles.
+- **One flow from drop-off to handover:** Booked → Inspection → Approval → In work → Quality check → Ready → Delivered. Each job card shows the next step as a single button.
+- **Little typing.** Check-in takes 4 steps: find the plate, choose Service or Repair, record the condition (odometer, fuel, belongings, damage map), then pick a mechanic. The best skill match is pre-selected. Mechanics rate each inspection point Good, Soon or Urgent, and a flagged point offers its repair in one tap.
+- Data is saved in the browser. Open a second tab to work as the admin and a mechanic side by side. The circular-arrow button in the top bar resets the demo.

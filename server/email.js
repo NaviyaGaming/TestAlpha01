@@ -33,6 +33,7 @@ function content(event, job, message) {
     case 'reschedule': return ['Appointment rescheduled', 'Your new appointment replaces your previous time.'];
     case 'cancel': return ['Booking cancelled', 'Your appointment has been cancelled.'];
     case 'update': return ['Workshop update', message];
+    case 'review': return ['Reply to your review', message];
     case 'payment': return ['Payment received', 'Thank you for your payment. Your itemized PDF invoice is attached.'];
     case 'status': return [job.status, statusNotes[job.status]];
     default: throw new Error('Unknown notification type');
@@ -81,13 +82,14 @@ export function renderNotification(event, job, customer, message, appUrl) {
 
 // A saved appointment or payment must remain successful even if PDF or SMTP fails.
 export function createNotifier(env, transport = smtpTransport(env)) {
-  return async function notify(event, job, customer, message) {
+  return async function notify(event, job, customer, message, business) {
     if (!transport) return 'disabled';
+    if (customer?.email?.endsWith('.invalid')) return 'disabled'; // walk-in customers without an email
     if (!customer?.email || /[\r\n,;<>]/.test(customer.email)) return 'failed';
     try {
       const mail = renderNotification(event, job, customer, message, env.APP_URL);
       if (event === 'payment') mail.attachments = [{
-        filename: `TorquePoint-Invoice-${job.id}.pdf`, content: await invoicePdf(job, customer), contentType: 'application/pdf',
+        filename: `TorquePoint-Invoice-${job.id}.pdf`, content: await invoicePdf(job, customer, business), contentType: 'application/pdf',
       }];
       const result = await transport.sendMail({
         from: env.MAIL_FROM || { name: 'TorquePoint', address: env.SMTP_USER },

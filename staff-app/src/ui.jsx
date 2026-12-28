@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, CircleCheck, X, LogOut, ChevronLeft, Phone, KeyRound } from 'lucide-react';
-import { STAGES, FUEL, money, total, lineDone, rankMechanics, rid } from './data';
+import { Check, CircleCheck, TriangleAlert, X, LogOut, ChevronLeft, Phone, KeyRound } from 'lucide-react';
+import { STAGES, FUEL, money, total, rankMechanics } from './data';
 import { signOut } from './store';
 
 // ---------- lookups ----------
@@ -43,8 +43,8 @@ export function TopBar({ user, children }) {
       {children}
       <div className="who">
         <Avatar name={user.name} />
-        <span className="who-name">{user.name}<small>{user.role === 'admin' ? 'Admin' : 'Mechanic'}</small></span>
-        <button className="icon-btn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button>
+        <span className="who-name">{user.name}<small>{{ admin: 'Admin', staff: 'Front desk', mechanic: 'Mechanic' }[user.role]}</small></span>
+        <button className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button>
       </div>
     </header>
   );
@@ -60,7 +60,7 @@ export function JobHead({ job, v, c, back = '', showPhone = true }) {
           <h1>{carName(v)}</h1>
           <p className="sub">
             {c.name}
-            {showPhone && <a className="call" href={'tel:' + c.phone}><Phone size={14} aria-hidden />{c.phone}</a>}
+            {showPhone && c.phone && <a className="call" href={'tel:' + c.phone}><Phone size={14} aria-hidden />{c.phone}</a>}
           </p>
         </div>
         <p className="job-head-tags">
@@ -84,7 +84,7 @@ export function CheckRow({ on, onClick, children }) {
 }
 
 // ---------- small pieces ----------
-export const Plate = ({ no, big }) => <span className={'plate' + (big ? ' big' : '')}>{no}</span>;
+export const Plate = ({ no, big }) => <span className={'plate' + (big ? ' big' : '') + (no ? '' : ' none')}>{no || 'No plate'}</span>;
 
 const TONES = ['#DCE4F5', '#DDEBDD', '#F2E3CF', '#E7DFF1', '#D8ECEE'];
 export function Avatar({ name }) {
@@ -124,6 +124,31 @@ export function Seg({ options, value, onChange, label }) {
   );
 }
 
+// The real service list, grouped by category. Search or open a group, then tap.
+export function ServicePicker({ work, value, onChange, label }) {
+  const [q, setQ] = useState('');
+  const [start] = useState(value); // groups that begin with something picked start open
+  const find = q.trim().toLowerCase();
+  const groups = {};
+  for (const w of work) if (!find || w.name.toLowerCase().includes(find)) (groups[w.category] ??= []).push(w);
+  const names = Object.keys(groups).sort((a, b) => (b === 'Booked') - (a === 'Booked') || a.localeCompare(b));
+  return (
+    <div className="services">
+      <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a service" aria-label="Find a service" />
+      {names.map(name => {
+        const picked = groups[name].filter(w => value.includes(w.id)).length;
+        return (
+          <details key={name + !!find} open={!!find || groups[name].some(w => start.includes(w.id))}>
+            <summary>{name}<span className="muted small">{picked ? `${picked} picked` : groups[name].length}</span></summary>
+            <Chips multi label={`${label}: ${name}`} options={groups[name].map(w => ({ value: w.id, label: w.name, hint: money(w.price) }))} value={value} onChange={onChange} />
+          </details>
+        );
+      })}
+      {!names.length && <p className="muted">{find ? 'No service matches that.' : 'No services yet. Add them under Services in the admin app.'}</p>}
+    </div>
+  );
+}
+
 export function Track({ stage }) {
   const at = STAGES.findIndex(s => s.key === stage);
   return (
@@ -158,19 +183,19 @@ export function Sheet({ title, onClose, children }) {
 }
 
 let pushToast = () => {};
-export const toast = msg => pushToast(msg);
+export const toast = (msg, bad) => pushToast(msg, bad);
 export function Toasts() {
   const [list, setList] = useState([]);
   useEffect(() => {
-    pushToast = msg => {
-      const id = rid();
-      setList(l => [...l, { id, msg }]);
-      setTimeout(() => setList(l => l.filter(t => t.id !== id)), 3500);
+    pushToast = (msg, bad) => {
+      const id = Symbol();
+      setList(l => [...l, { id, msg, bad }]);
+      setTimeout(() => setList(l => l.filter(t => t.id !== id)), bad ? 7000 : 3500);
     };
   }, []);
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {list.map(t => <div key={t.id} className="toast"><CircleCheck size={18} aria-hidden />{t.msg}</div>)}
+      {list.map((t, i) => <div key={i} className={'toast' + (t.bad ? ' bad' : '')}>{t.bad ? <TriangleAlert size={18} aria-hidden /> : <CircleCheck size={18} aria-hidden />}{t.msg}</div>)}
     </div>
   );
 }
@@ -233,20 +258,21 @@ export function DamageMap({ value, onChange }) {
 // ---------- job pieces shared by both roles ----------
 const STATE_LABEL = { proposed: 'Waiting for approval', declined: 'Declined' };
 export function Lines({ job }) {
-  if (!job.tasks.length) return <p className="muted">No work added yet.</p>;
+  if (!job.tasks.length && !job.parts.length) return <p className="muted">No work added yet.</p>;
   return (
     <>
       <ul className="lines">
         {job.tasks.map(t => (
           <li key={t.id} className={'line ' + t.state}>
             <span className="line-name">
-              {t.state === 'approved' && lineDone(t) && <Check size={16} className="done-tick" aria-label="Done" />}
+              {t.state === 'approved' && t.done && <Check size={16} className="done-tick" aria-label="Done" />}
               {t.name}
               {STATE_LABEL[t.state] && <span className={'state ' + t.state}>{STATE_LABEL[t.state]}</span>}
             </span>
             <span className="line-price">{money(t.price)}</span>
           </li>
         ))}
+        {job.parts.map(p => <li key={'p' + p.issue} className="line"><span className="line-name">{p.name} × {p.quantity}</span><span className="line-price">{money(p.amount)}</span></li>)}
       </ul>
       <p className="line-total"><span>Total</span><strong>{money(total(job))}</strong></p>
     </>
@@ -277,21 +303,22 @@ export function CheckInRecord({ job }) {
 
 // Mechanics ranked for the job: matching skills highlighted, busy ones lower down.
 export function MechPicker({ db, skills, value, onChange }) {
-  const ranked = rankMechanics(db.users, db.jobs, skills);
+  const ranked = rankMechanics(db.users, skills);
+  const [had] = useState(value); // already on this job, so not "busy elsewhere"
   if (!ranked.length) return <p className="muted">No active mechanics. Add one under Mechanics.</p>;
   return (
     <div className="mech-pick">
-      {ranked.map(({ m, match, load }, i) => {
-        const on = value.includes(m.id);
+      {ranked.map(({ m, match }, i) => {
+        const on = value.includes(m.id), taken = m.busy && !had.includes(m.id);
         return (
-          <button type="button" key={m.id} className={'mech-row' + (on ? ' on' : '')} aria-pressed={on}
+          <button type="button" key={m.id} className={'mech-row' + (on ? ' on' : '')} aria-pressed={on} disabled={taken}
             onClick={() => onChange(on ? value.filter(x => x !== m.id) : [...value, m.id])}>
             <Avatar name={m.name} />
             <span className="mech-row-main">
-              <strong>{m.name}{i === 0 && match > 0 && <em className="best">Best match</em>}</strong>
+              <strong>{m.name}{i === 0 && match > 0 && !taken && <em className="best">Best match</em>}</strong>
               <span className="skills">{m.skills.map(s => <span key={s} className={'skill' + (skills.includes(s) ? ' match' : '')}>{s}</span>)}</span>
             </span>
-            <span className="mech-row-load">{load ? `${load} car${load > 1 ? 's' : ''} on the ramp` : 'Free now'}</span>
+            <span className="mech-row-load">{taken ? 'On another job' : m.busy ? 'On this job' : 'Free now'}</span>
             <span className="tick" aria-hidden>{on && <Check size={18} />}</span>
           </button>
         );

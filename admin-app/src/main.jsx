@@ -5,8 +5,11 @@ import { configured } from './supabase';
 import { AuthProvider, Protected } from './auth';
 import { Login } from './pages/Login';
 import { Mechanic } from './pages/Mechanic';
-import { AdminLayout, Dashboard, JobCards, AdminServices, AdminMechanics, AdminCalendar, AdminChat } from './pages/Admin';
+import { AdminLayout, Dashboard, JobCards, AdminServices, AdminTeam, AdminCalendar, AdminChat } from './pages/Admin';
 import { DialogHost } from './dialog';
+import { Customers } from './pages/Customers';
+import { HR } from './pages/HR';
+import { PR } from './pages/PR';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root'));
@@ -22,11 +25,15 @@ if (!configured) {
           <Route path="/login" element={<Login />} />
           <Route path="/jobs" element={<Protected roles={['mechanic']}><Mechanic /></Protected>} />
           <Route path="/" element={<Protected roles={['admin', 'staff']}><AdminLayout /></Protected>}>
-            <Route index element={<Dashboard />} />
-            <Route path="job-cards" element={<JobCards />} />
+            <Route index element={<JobCards />} />
+            <Route path="overview" element={<Dashboard />} />
+            <Route path="job-cards" element={<Navigate to="/" replace />} />
             <Route path="inventory" element={<Protected roles={['admin']}><Inventory /></Protected>} />
             <Route path="services" element={<Protected roles={['admin']}><AdminServices /></Protected>} />
-            <Route path="mechanics" element={<Protected roles={['admin']}><AdminMechanics /></Protected>} />
+            <Route path="staff" element={<Protected roles={['admin']}><AdminTeam /></Protected>} />
+            <Route path="customers" element={<Customers />} />
+            <Route path="hr" element={<Protected roles={['admin']}><HR /></Protected>} />
+            <Route path="pr" element={<Protected roles={['admin']}><PR /></Protected>} />
             <Route path="calendar" element={<AdminCalendar />} />
             <Route path="chat" element={<AdminChat />} />
           </Route>

@@ -471,7 +471,7 @@ export function Garage() {
   );
 }
 
-const to24 = slot => { const [, h, m, ap] = /^(\d{2}):(\d{2}) (AM|PM)/.exec(slot); return `${String((+h % 12) + (ap === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`; };
+const to24 = slot => { const [, h, m, ap] = /^(\d{2}):(\d{2}) (AM|PM)/.exec(slot) || [null, 0, '00', 'AM']; /* 'Walk-in' sorts first */ return `${String((+h % 12) + (ap === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`; };
 
 export function Book({ draft, step, go, slot, setSlot }) {
   const location = useLocation();

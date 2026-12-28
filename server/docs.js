@@ -8,7 +8,7 @@ const LOGO = fileURLToPath(new URL('./logo.png', import.meta.url));
 const BLUE = '#0052CC', MUTED = '#64748B', DARK = '#0F172A';
 const fmtDate = d => new Date(d).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
-export function invoicePdf(b, customer) {
+export function invoicePdf(b, customer, biz = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50 });
     const chunks = [];
@@ -74,7 +74,7 @@ export function invoicePdf(b, customer) {
     row(b.paid_at ? 'Total Paid' : 'Total Due', bill.price, 78, true);
 
     doc.fillColor(MUTED).font('Helvetica').fontSize(9)
-      .text('TorquePoint Service Center - 124 Galle Road, Colombo - +94 11 234 5678', 50, 770, { align: 'center', width: 495 });
+      .text([biz.name, biz.address, biz.phone, biz.email].filter(Boolean).join(' - '), 50, 770, { align: 'center', width: 495 });
     doc.end();
   });
 }

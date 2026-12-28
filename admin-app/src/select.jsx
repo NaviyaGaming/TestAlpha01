@@ -100,7 +100,7 @@ export function Select({ value: controlled, onChange: report, options = [], plac
             </li>
           ))}
           {!shown.length && <li className="select-empty">{allowCustom && q ? `Use "${query.trim()}"` : 'No matches'}</li>}
-        </ul>, document.body)}
+        </ul>, wrap.current.closest('dialog') || document.body)}
     </div>
   );
 }

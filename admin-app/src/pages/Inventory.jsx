@@ -158,7 +158,7 @@ export function Inventory() {
       </div>
     </div>
     {job && <div className="card row between"><strong>Job #INV-{job}</strong>
-      <Link to="/job-cards">Back to job cards</Link><Link to="/inventory">Clear job</Link></div>}
+      <Link to="/">Back to job cards</Link><Link to="/inventory">Clear job</Link></div>}
     {error && <p role="alert" className="danger">{error} <button className="btn-sm" onClick={load}>Retry</button></p>}
     {message && <p role="status" className="row between stock-notice">{message}<button className="btn-sm" onClick={() => setMessage('')}>Dismiss</button></p>}
     {!parts && !error && <p>Loading inventory...</p>}

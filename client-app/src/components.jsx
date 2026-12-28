@@ -19,6 +19,28 @@ const NAV = [
   ['/history', 'M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2', 'History'],
 ];
 
+// Announcements and promotions the workshop posts (admin PR page). Fetched once per visit;
+// a dismissed one stays hidden until the tab is closed.
+let notices;
+function Notices() {
+  const [list, setList] = useState([]);
+  const [hidden, setHidden] = useState(() => JSON.parse(sessionStorage.getItem('hidden-notices') || '[]'));
+  useEffect(() => {
+    (notices ||= fetch(API_BASE + '/announcements').then(r => (r.ok ? r.json() : [])).catch(() => [])).then(setList);
+  }, []);
+  const n = list.find(x => !hidden.includes(x.id));
+  if (!n) return null;
+  const hide = () => { const h = [...hidden, n.id]; sessionStorage.setItem('hidden-notices', JSON.stringify(h)); setHidden(h); };
+  const until = n.ends_on && new Date(n.ends_on + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return (
+    <aside className="notice-bar" data-kind={n.kind} aria-label={n.kind === 'promotion' ? 'Promotion' : 'Announcement'}>
+      <i className={'fa-solid ' + (n.kind === 'promotion' ? 'fa-tag' : 'fa-bullhorn')} aria-hidden="true" />
+      <p><strong>{n.title}</strong>{n.body && <span> {n.body}</span>}{until && <span className="notice-until"> Until {until}.</span>}</p>
+      <button type="button" aria-label="Dismiss" onClick={hide}><i className="fa-solid fa-xmark" /></button>
+    </aside>
+  );
+}
+
 export function Header() {
   const { profile, logout } = useAuth();
   const nav = useNavigate();
@@ -33,7 +55,8 @@ export function Header() {
   }, [menu]);
   const name = profile && (profile.name || profile.email.split('@')[0]);
 
-  return (
+  return (<>
+    <Notices />
     <header className="top-header">
       <div className="header-inner">
         <Brand />
@@ -62,7 +85,7 @@ export function Header() {
         </> : <Link to="/login" className="btn header-login">Login</Link>}
       </div>
     </header>
-  );
+  </>);
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

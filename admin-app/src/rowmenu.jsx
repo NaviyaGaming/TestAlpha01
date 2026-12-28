@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 // Same file lives in client-app and admin-app; keep them in step.
-// "⋮" button that opens a small menu of row actions. The menu is portalled so the scrolling table can't clip it.
-export function RowMenu({ label, children }) {
+// "⋮" button that opens a small menu of row actions. The menu is portalled so the scrolling table can't clip it
+// (into the open <dialog> when there is one, so the popup doesn't cover it).
+// Pass `trigger` to show something other than "⋮" on the button (e.g. a gear or an avatar).
+export function RowMenu({ label, children, trigger = <i className="fa-solid fa-ellipsis-vertical" /> }) {
   const [pos, setPos] = useState(null);
   const button = useRef(null), menu = useRef(null);
   const close = () => setPos(null);
@@ -23,8 +25,8 @@ export function RowMenu({ label, children }) {
   useEffect(() => { if (pos) menu.current?.querySelector('button, a')?.focus(); }, [pos]);
   return <>
     <button ref={button} type="button" className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={Boolean(pos)} onClick={toggle}>
-      <i className="fa-solid fa-ellipsis-vertical" />
+      {trigger}
     </button>
-    {pos && createPortal(<div ref={menu} role="menu" className="row-menu" style={pos} onClick={close}>{children}</div>, document.body)}
+    {pos && createPortal(<div ref={menu} role="menu" className="row-menu" style={pos} onClick={close}>{children}</div>, button.current.closest('dialog') || document.body)}
   </>;
 }

@@ -27,7 +27,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
    - Authentication -> URL Configuration: Site URL `http://localhost:5173`; Redirect URLs add `http://localhost:5173/**`.
 2. **Env files** (copy each `.env.example` to `.env`)
    - `server/.env`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (secret!), SMTP settings.
-   - `client-app/.env` and `admin-app/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key).
+   - `client-app/.env`, `admin-app/.env` and `staff-app/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key).
 3. **Install & run** (Node 22.13+ (24 recommended)), each in its own terminal:
    ```
    npm run install:all
@@ -100,14 +100,22 @@ Stock, its movement log and unpaid job parts live in Supabase (`parts`, `part_mo
 
 To load a parts list, save it as a CSV with the export's columns (`SKU, Name, Category, Supplier, Shelf, In stock, Minimum, Cost (Rs), Selling price (Rs)`; Status is ignored), then from `server/` run `node --env-file=.env import-parts.js parts.csv`. New SKUs are added. Existing SKUs get their details updated, and their stock is set to **In stock** as a logged count. If any row is invalid, nothing is imported and every bad row is listed.
 
-## New staff app (prototype)
+## New staff app
 
-`staff-app/` is a clickable rebuild of the staff side. It replaces the old admin app and uses demo data only: no Supabase and no API. Run it with `npm --prefix staff-app install`, then `npm run dev:staff`, and open http://localhost:5175. Test the rules with `npm --prefix staff-app test`.
+`staff-app/` is the rebuilt staff side. It works on the same live bookings, customers, vehicles, services and mechanics as the other apps, through the same API.
+
+1. Run [010_workshop.sql](supabase/migrations/010_workshop.sql) in the Supabase SQL Editor (also part of TorquePoint_update.sql). Until then the app shows jobs but refuses changes.
+2. Copy `staff-app/.env.example` to `staff-app/.env` and fill in the same two values as `admin-app/.env`.
+3. Run `npm --prefix staff-app install`, start the API, then `npm run dev:staff` and open http://localhost:5175. Sign in with an admin, front-desk or mechanic account.
+
+The workshop rules live in `server/workshop-rules.js` and are shared by the API and the app (so deploy the app from the full repository). Test them with `npm --prefix server test`.
 
 - **Two roles, email and password, no Google.** The admin adds each mechanic on **Mechanics**: name, email, phone, password and skills. Mechanics get a phone-sized screen showing only their own vehicles.
 - **One flow from drop-off to handover:** Booked → Inspection → Approval → In work → Quality check → Ready → Delivered. Each job card shows the next step as a single button.
 - **Little typing.** Check-in takes 4 steps: find the plate, choose Service or Repair, record the condition (odometer, fuel, belongings, damage map), then pick a mechanic. The best skill match is pre-selected. Mechanics rate each inspection point Good, Soon or Urgent, and a flagged point offers its repair in one tap.
-- Data is saved in the browser. Open a second tab to work as the admin and a mechanic side by side. The circular-arrow button in the top bar resets the demo.
+- **Prices come from the service list** in Supabase (edit it under Services in the admin app). A booked service keeps the price the customer was quoted, and stock parts issued in the admin app are added to the bill.
+- **One job per mechanic at a time.** The database enforces this, so a busy mechanic can't be picked. They are free again once the job is Ready.
+- Screens refresh every 10 seconds. Use a private window to be the admin and a mechanic side by side.
 
 ## Customer email
 

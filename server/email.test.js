@@ -48,6 +48,14 @@ test('workshop messages are escaped and local links stay out of customer emails'
   assert.doesNotMatch(mail.html + mail.text, /localhost/);
 });
 
+test('review replies carry the message and walk-ins without an email are never mailed', async () => {
+  const mail = renderNotification('review', job, customer, 'Thanks <b>Alex</b>', env.APP_URL);
+  assert.match(mail.subject, /Reply to your review/);
+  assert.match(mail.html, /Thanks &lt;b&gt;Alex&lt;\/b&gt;/);
+  const never = createNotifier(env, { sendMail: async () => assert.fail('mailed a placeholder address') });
+  assert.equal(await never('booking', job, { name: 'Sam', email: 'walk-in-1a2b@walk-in.invalid' }), 'disabled');
+});
+
 test('SMTP errors and skipped mail are distinct and never reverse a transaction', async () => {
   assert.equal(await createNotifier(env)('booking', job, customer), 'disabled');
   const failing = createNotifier(env, { sendMail: async () => { throw Error('offline'); } });

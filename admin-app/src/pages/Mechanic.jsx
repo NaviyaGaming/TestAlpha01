@@ -5,8 +5,10 @@ import { Brand, usePoll } from '../components';
 import { Select } from '../select';
 import { fmtDate } from '../lib';
 import { useMsg } from '../dialog';
+import { RowMenu } from '../rowmenu';
+import { StatusBadge } from './JobSheet';
 
-const OPTIONS = { 'Awaiting Parts': 'Mark as Awaiting Parts', 'In Progress': 'Start Working (In Progress)', 'Ready for Pickup': 'Mark as Ready for Pickup' };
+const OPTIONS = { 'In Progress': 'Start work (In progress)', 'Awaiting Parts': 'Waiting for parts', 'Ready for Pickup': 'Ready for pickup' };
 
 export function Mechanic() {
   const { profile, logout } = useAuth();
@@ -21,36 +23,39 @@ export function Mechanic() {
     load();
   }
 
-  return <>
-    <header className="top-header">
+  return <div className="app">
+    <header className="topbar">
       <Brand to="/jobs" suffix="Mechanic" />
-      <nav className="nav">
-        <span className="badge badge-info"><i className="fa-solid fa-wrench" /> {profile.name || profile.email}</span>
-        <button className="btn-sm danger icon-only" onClick={logout} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
-      </nav>
+      <div className="topbar-end">
+        <RowMenu label="Account" trigger={<span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>}>
+          <div className="menu-head"><strong>{profile.name || profile.email}</strong>{profile.name && <span>{profile.email}</span>}</div>
+          <button role="menuitem" onClick={logout}><i className="fa-solid fa-arrow-right-from-bracket" /> Log out</button>
+        </RowMenu>
+      </div>
     </header>
-    <main className="container narrow">
-      <div className="page-head"><div><h1>My Assigned Jobs</h1><p className="muted">Vehicles currently assigned to you. Update the status as you work.</p></div></div>
+    <main className="page narrow">
+      <div className="page-head"><div><h1>My jobs</h1><p className="muted">Vehicles assigned to you. Update the status as you work.</p></div></div>
       {toast}
-      {!profile.mechanic_id && <p className="alert">Your account is not linked to a mechanic profile yet. Ask an admin.</p>}
-      {jobs?.length === 0 && (
-        <div className="card empty-state"><i className="fa-solid fa-mug-hot" /><h3>No Active Jobs</h3><p className="muted">Enjoy a cup of coffee!</p></div>
-      )}
+      {!profile.mechanic_id && <p className="alert">Your login is not linked to a mechanic yet. Ask an admin to link it on the Staff page.</p>}
+      {jobs?.length === 0 && <div className="card empty-state"><h3>No jobs right now</h3><p className="muted">New jobs show up here as soon as they are assigned to you.</p></div>}
       {jobs?.map(job => (
-        <div key={job.id} className="card job-card">
-          <div>
-            <h3>{job.vehicle_details} <span className="mono muted small">#INV-{job.id}</span></h3>
-            <p><strong>Service:</strong> {job.service_name} · <strong>Mileage:</strong> {job.vehicle_mileage} km</p>
-            {job.parts.length > 0 && <p><strong>Parts:</strong> {job.parts.map(p => p.quantity + ' × ' + p.name).join(', ')}</p>}
-            {job.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[job.vehicles.plate_no, job.vehicles.vin && 'VIN ' + job.vehicles.vin, job.vehicles.fuel, job.vehicles.transmission, job.vehicles.color].filter(Boolean).join(' · ')}</p>}
-            {job.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {job.vehicles.notes}</p>}
-            <p><strong>Appointment:</strong> {fmtDate(job.booking_date)}, {job.booking_time}</p>
-            <p><strong>Current Status:</strong> {job.status}</p>
+        <article key={job.id} className="card job-card" data-status={job.status}>
+          <div className="job-card-main">
+            <div className="row"><span className="num muted small">#INV-{job.id}</span><StatusBadge status={job.status} /></div>
+            <h3>{job.vehicle_details}</h3>
+            <dl className="facts">
+              <dt>Service</dt><dd>{job.service_name}</dd>
+              <dt>Mileage</dt><dd>{job.vehicle_mileage} km</dd>
+              <dt>Appointment</dt><dd>{fmtDate(job.booking_date)}, {job.booking_time}</dd>
+              {job.parts.length > 0 && <><dt>Parts</dt><dd>{job.parts.map(p => p.quantity + ' × ' + p.name).join(', ')}</dd></>}
+              {job.vehicles && <><dt>Vehicle</dt><dd>{[job.vehicles.plate_no, job.vehicles.vin && 'VIN ' + job.vehicles.vin, job.vehicles.fuel, job.vehicles.transmission, job.vehicles.color].filter(Boolean).join(', ')}</dd></>}
+              {job.vehicles?.notes && <><dt>Notes</dt><dd className="pre">{job.vehicles.notes}</dd></>}
+            </dl>
           </div>
           <Select value="" placeholder="Update status" aria-label={`Update status of job ${job.id}`} onChange={s => update(job.id, s)}
             options={Object.entries(OPTIONS).filter(([s]) => s !== job.status).map(([value, label]) => ({ value, label }))} />
-        </div>
+        </article>
       ))}
     </main>
-  </>;
+  </div>;
 }

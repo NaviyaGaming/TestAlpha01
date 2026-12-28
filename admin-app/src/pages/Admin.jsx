@@ -1,6 +1,6 @@
 import { JobSheet, StatusBadge, PaidBadge, vehicleName } from './JobSheet';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
 import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
@@ -9,61 +9,110 @@ import { RowMenu } from '../rowmenu';
 import { ask, useMsg } from '../dialog';
 import { STATUSES, money, fmtDate, localDate } from '../lib';
 
-const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
-
+// [group, links, admin only]. Job cards comes first and is the home page: it is where the day's work happens.
 const NAV = [
-  ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards']]],
-  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/inventory', 'fa-boxes-stacked', 'Inventory'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
-  ['Support', [['/chat', 'fa-comments', 'Messages']]],
-  ['Settings', [['/calendar', 'fa-calendar-days', 'Calendar']]],
+  ['Workshop', [['/', 'fa-clipboard-list', 'Job cards'], ['/customers', 'fa-car', 'Customers'], ['/overview', 'fa-chart-line', 'Overview'], ['/chat', 'fa-comments', 'Messages']]],
+  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/inventory', 'fa-boxes-stacked', 'Inventory'], ['/staff', 'fa-user-gear', 'Staff'],
+    ['/hr', 'fa-id-card', 'HR'], ['/pr', 'fa-bullhorn', 'PR']], true],
 ];
 
 export function AdminLayout() {
   const { profile, logout } = useAuth();
   const isAdmin = profile.role === 'admin';
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
+  const [business, setBusiness] = useState(false);
+  const [toast, setMsg] = useMsg();
   useEffect(() => {
     if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }, [dark]);
 
-  return <div className="admin-shell">
+  return <div className="shell">
+    {toast}
     <aside className="side-nav">
-      <Brand to="/" suffix={isAdmin ? 'Admin' : 'Staff'} />
-      <nav>
-        {NAV.filter(([, , only]) => !only || only === profile.role).map(([group, links]) => <div key={group} className="side-group">
+      <Brand to="/" suffix={isAdmin ? 'Admin' : 'Front desk'} />
+      <nav aria-label="Main">
+        {NAV.filter(([, , adminOnly]) => isAdmin || !adminOnly).map(([group, links]) => <div key={group} className="side-group">
           <div className="side-label">{group}</div>
           {links.map(([to, icon, label]) => <NavLink key={to} to={to} end={to === '/'}><i className={'fa-solid ' + icon} /> {label}</NavLink>)}
         </div>)}
       </nav>
-      <div className="side-foot">
-        <div className="side-user">
-          <span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>
-          <div><strong>{profile.name || (isAdmin ? 'Admin' : 'Staff')}</strong><div className="muted small">{profile.email}</div></div>
-        </div>
-        <div className="row">
-          <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
-          <button className="btn-sm danger side-logout" onClick={logout}><i className="fa-solid fa-right-from-bracket" /> Log out</button>
-        </div>
-      </div>
     </aside>
-    <main className="container wide"><Outlet /></main>
+    <div className="shell-main">
+      <header className="topbar">
+        <div className="topbar-end">
+          <RowMenu label="Settings" trigger={<i className="fa-solid fa-gear" />}>
+            {isAdmin && <button role="menuitem" onClick={() => setBusiness(true)}><i className="fa-solid fa-store" /> Business details</button>}
+            <Link role="menuitem" to="/calendar"><i className="fa-regular fa-calendar" /> Calendar and closed days</Link>
+            <button role="menuitemcheckbox" aria-checked={dark} onClick={() => setDark(d => !d)}>
+              <i className={'fa-solid ' + (dark ? 'fa-moon' : 'fa-sun')} /> Dark mode <span className="switch" aria-hidden="true" />
+            </button>
+          </RowMenu>
+          <RowMenu label="Account" trigger={<span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>}>
+            <div className="menu-head"><strong>{profile.name || profile.email}</strong>{profile.name && <span>{profile.email}</span>}</div>
+            <button role="menuitem" onClick={logout}><i className="fa-solid fa-arrow-right-from-bracket" /> Log out</button>
+          </RowMenu>
+        </div>
+      </header>
+      <main className="page"><Outlet /></main>
+    </div>
+    {business && <BusinessDetails close={() => setBusiness(false)} saved={msg => { setBusiness(false); setMsg(msg); }} />}
   </div>;
+}
+
+// Popup for the details printed on invoices.
+function BusinessDetails({ close, saved }) {
+  const dialog = useRef(null);
+  const [biz, setBiz] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    dialog.current.showModal();
+    api('/admin/business').then(setBiz).catch(e => setError(e.message));
+  }, []);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { saved((await api('/admin/business', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) })).message); }
+    catch (err) { setError(err.message); setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="dialog member-dialog" aria-labelledby="biz-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+    <form onSubmit={submit}>
+      <div className="dialog-head">
+        <div><h3 id="biz-title">Business details</h3><p className="muted small">Printed at the bottom of every invoice.</p></div>
+        <button type="button" className="icon-btn" aria-label="Close" disabled={busy} onClick={close}><i className="fa-solid fa-xmark" /></button>
+      </div>
+      {!biz ? !error && <p className="muted">Loading...</p> : <>
+        <label>Business name<input name="name" required maxLength={100} defaultValue={biz.name} autoFocus /></label>
+        <label>Address<input name="address" maxLength={200} defaultValue={biz.address} /></label>
+        <div className="member-grid">
+          <label>Phone<input name="phone" type="tel" maxLength={30} defaultValue={biz.phone} /></label>
+          <label>Email<input name="email" type="email" maxLength={254} defaultValue={biz.email} /></label>
+        </div>
+      </>}
+      {error && <p className="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
+        <button className="btn" disabled={busy || !biz}>{busy ? 'Saving...' : 'Save details'}</button>
+      </div>
+    </form>
+  </dialog>;
 }
 
 
 function TeamStatus({ mechanics }) {
-  const available = mechanics.filter(m => m.is_available).length;
+  const free = mechanics.filter(m => m.is_available).length;
   return (
-    <div className="card mech-team">
-      <div>
-        <div className="stat-label">MECHANIC TEAM STATUS</div>
-        <div className="mech-list">
-          {mechanics.map(m => <span key={m.id} className="mech-item"><span className={'mech-dot ' + (m.is_available ? 'on' : 'off')} />{m.name} <span className="muted small">({m.is_available ? 'Available' : 'Busy'})</span></span>)}
-        </div>
-      </div>
-      <div className="center"><div className="stat-value">{available} / {mechanics.length}</div><div className="stat-label">Available Now</div></div>
-    </div>
+    <section className="team-strip" aria-label="Mechanic availability">
+      <strong>{free} of {mechanics.length} mechanics free</strong>
+      <ul>
+        {mechanics.map(m => <li key={m.id} className={m.is_available ? 'free' : 'busy'}>
+          {m.name}<span className="sr-only">{m.is_available ? ', free' : ', on a job'}</span>
+        </li>)}
+      </ul>
+    </section>
   );
 }
 
@@ -73,55 +122,59 @@ export function Dashboard() {
   const [toast, setMsg] = useMsg();
   useEffect(() => { api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message)); }, []);
   if (!stats) return toast || <p className="muted">Loading...</p>;
+  const popular = Object.entries(stats.popular).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const most = popular[0]?.[1] || 1;
   return <>
     {toast}
-    <div className="page-head"><h1>Service Center Overview</h1></div>
+    <div className="page-head">
+      <div><h1>Overview</h1><p className="muted">Bookings, payments and what customers think of the work.</p></div>
+      {isAdmin && <button type="button" className="btn btn-outline" title="All bookings except cancelled"
+        onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(e => setMsg(e.message))}>Export CSV</button>}
+    </div>
 
     <TeamStatus mechanics={stats.mechanics} />
 
-    <div className="stats-grid">
-      <div className="card stat-card"><i className="fa-solid fa-car-side" /><div className="stat-label">TOTAL BOOKINGS</div><div className="stat-value">{stats.totalBookings}</div></div>
-      {isAdmin && <div className="card stat-card"><i className="fa-solid fa-arrow-trend-up success" /><div className="stat-label">REVENUE (PAID)</div><div className="stat-value">{money(stats.totalRevenue)}</div></div>}
-      <div className="card stat-card"><i className="fa-solid fa-hourglass-half warning" /><div className="stat-label">UNPAID BOOKINGS</div><div className="stat-value">{stats.unpaid}</div></div>
-    </div>
+    <dl className="figures">
+      <div><dt>Bookings</dt><dd>{stats.totalBookings}</dd></div>
+      {isAdmin && <div><dt>Revenue paid</dt><dd>{money(stats.totalRevenue)}</dd></div>}
+      <div><dt>Waiting for payment</dt><dd>{stats.unpaid}</dd></div>
+    </dl>
 
     <div className="charts-grid">
-      {isAdmin && <div className="card"><h3>Revenue (Last 7 Days)</h3>
+      {isAdmin && <section className="panel"><h2>Revenue, last 7 days</h2>
         <ChartBox config={{
           type: 'bar',
-          data: { labels: Object.keys(stats.revenue).map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })),
-            datasets: [{ label: 'Revenue (Rs.)', data: Object.values(stats.revenue), backgroundColor: 'rgba(0,82,204,0.6)', borderRadius: 4 }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+          data: { labels: Object.keys(stats.revenue).map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' })),
+            datasets: [{ label: 'Revenue (Rs.)', data: Object.values(stats.revenue), backgroundColor: '#0052CC', borderRadius: 3, maxBarThickness: 36 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+            scales: { x: { grid: { display: false } }, y: { beginAtZero: true, border: { display: false }, grid: { color: 'rgba(127,127,127,.15)' } } } },
         }} />
-      </div>}
-      <div className="card popular-services"><h3>Most Popular Services</h3>
-        <ChartBox config={{
-          type: 'pie',
-          data: { labels: Object.keys(stats.popular), datasets: [{ data: Object.values(stats.popular), backgroundColor: PALETTE }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
-        }} />
-        {isAdmin && <button type="button" className="btn btn-outline" title="Export all bookings except cancelled"
-          onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(e => setMsg(e.message))}>
-          <i className="fa-solid fa-file-csv" /> Export CSV
-        </button>}
-      </div>
+      </section>}
+      <section className="panel"><h2>Most booked services</h2>
+        {!popular.length ? <p className="muted">No bookings yet.</p> :
+          <ol className="ranking">{popular.map(([name, count]) => <li key={name}>
+            <span className="ranking-name">{name}</span>
+            <span className="ranking-bar" style={{ '--share': count / most }} />
+            <span className="num">{count}</span>
+          </li>)}</ol>}
+      </section>
     </div>
 
-    <div className="card">
-      <h3>Customer Feedback & Ratings</h3>
-      {stats.ratings.length === 0 ? <p className="muted center">No customer ratings yet.</p> : (
+    <section className="panel">
+      <h2>Customer ratings</h2>
+      {stats.ratings.length === 0 ? <p className="muted">No ratings yet. Customers can rate a job once it is completed.</p> : (
         <div className="ratings-grid">
           {stats.ratings.map((r, i) => (
-            <div key={i} className="rating-card">
+            <figure key={i} className="rating-card">
               <div className="row between"><strong>{r.profiles?.name || 'Customer'}</strong>
-                <span className="stars-static">{[1, 2, 3, 4, 5].map(n => <i key={n} className={(n <= r.rating ? 'fa-solid' : 'fa-regular') + ' fa-star'} />)}</span></div>
-              <p className="muted small"><i className="fa-solid fa-car" /> {r.bookings?.vehicle_details} | <i className="fa-solid fa-wrench" /> {r.bookings?.service_name}</p>
-              <p><em>"{r.review || 'No written review provided.'}"</em></p>
-            </div>
+                <span className="stars-static" aria-label={`${r.rating} out of 5`}>{[1, 2, 3, 4, 5].map(n => <i key={n} className={(n <= r.rating ? 'fa-solid' : 'fa-regular') + ' fa-star'} />)}</span></div>
+              <blockquote>{r.review || <span className="muted">No written review.</span>}</blockquote>
+              <figcaption className="muted small">{r.bookings?.service_name}, {r.bookings?.vehicle_details}</figcaption>
+            </figure>
           ))}
         </div>
       )}
-    </div>
+    </section>
   </>;
 }
 
@@ -198,18 +251,18 @@ export function JobCards() {
   return <>
     {toast}
     <div className="page-head"><div>
-      <h1>Job Cards</h1>
-      <p className="muted">{rows ? `${rows.length} job${rows.length === 1 ? '' : 's'} · ` : ''}Click a card for details, spare parts and customer updates.</p>
+      <h1>Job cards</h1>
+      <p className="muted">{rows ? `${rows.length} job${rows.length === 1 ? '' : 's'}. ` : ''}Open a card for details, parts and customer updates.</p>
     </div></div>
     {sheet && <JobSheet {...sheet} close={() => { setSheet(null); loadRows(); }} />}
     {mechanics && <TeamStatus mechanics={mechanics} />}
     {editing && <TeamEditor job={editing} close={() => { setEditing(null); loadRows(); }}
       save={() => { setEditing(null); setMsg('Mechanics updated.'); refreshJobs(); }} />}
-    <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
-      <input type="search" className="grow" aria-label="Search jobs" placeholder="Search by email, vehicle, plate, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-      <button className="btn"><i className="fa-solid fa-magnifying-glass" /> Search</button>
+    <form className="toolbar" role="search" onSubmit={e => { e.preventDefault(); loadRows(); }}>
+      <input type="search" className="grow" aria-label="Search jobs" placeholder="Plate, vehicle, customer email, service or job number" value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
+      <button className="btn btn-outline">Search</button>
     </form>
-    <div className="status-pills" aria-label="Filter by status">
+    <div className="status-pills" role="group" aria-label="Filter by stage">
       {[['', 'All active'], ...STATUSES.map(s => [s, s]), ['Cancelled', 'Cancelled']].map(([value, label]) =>
         <button key={label} type="button" className="chip" data-status={value || undefined} aria-pressed={filter.status === value}
           onClick={() => setFilter({ ...filter, status: value })}>{label}</button>)}
@@ -305,9 +358,9 @@ export function AdminServices() {
 
   return <>
     {toast}
-    <h1>Service Packages & Pricing</h1>
+    <div className="page-head"><div><h1>Services</h1><p className="muted">Packages and prices customers can book.</p></div></div>
     <details ref={editor} className="new-service" onToggle={e => { if (!e.currentTarget.open) setEditing(null); }}>
-      <summary className="btn">{editing ? 'Edit service' : '+ Add service'}</summary>
+      <summary className="btn">{editing ? 'Edit service' : 'Add service'}</summary>
       <form key={editing?.id || 'new'} className="card form-grid" onSubmit={save}>
         <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span>
           <input name="model" maxLength={60} defaultValue={editing?.model || ''} placeholder="e.g., Corolla" /></label>
@@ -349,105 +402,159 @@ export function AdminServices() {
   </>;
 }
 
-export function AdminMechanics() {
+const ROLES = {
+  admin: { label: 'Admin', plural: 'Admins', icon: 'fa-user-shield', color: '#0052CC', hint: 'Full access, including services, stock, staff and revenue.' },
+  staff: { label: 'Front desk', plural: 'Front desk', icon: 'fa-id-badge', color: '#8B5CF6', hint: 'Job cards, payments, calendar and messages. No revenue, services or staff.' },
+  mechanic: { label: 'Mechanic', plural: 'Mechanics', icon: 'fa-wrench', color: '#F59E0B', hint: 'Can be assigned to jobs. With a login they see their own job board.' },
+};
+
+// Popup to add a team member, or (with `mechanic`) to give an existing mechanic a login.
+function AddMember({ mechanic, close, saved }) {
+  const dialog = useRef(null);
+  const [role, setRole] = useState(mechanic ? 'mechanic' : 'staff');
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { dialog.current.showModal(); }, []);
+  const loginOptional = role === 'mechanic' && !mechanic;
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      const body = { ...Object.fromEntries(new FormData(e.target)), role, mechanic_id: mechanic?.id };
+      saved((await api('/admin/team', { method: 'POST', body })).message);
+    } catch (err) { setError(err.message); setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="dialog member-dialog" aria-labelledby="member-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+    <form onSubmit={submit}>
+      <div className="row between">
+        <h3 id="member-title">{mechanic ? `Give ${mechanic.name} a login` : 'Add team member'}</h3>
+        <button type="button" className="icon-btn" aria-label="Close" disabled={busy} onClick={close}><i className="fa-solid fa-xmark" /></button>
+      </div>
+      {!mechanic && <fieldset className="role-pick">
+        <legend>Role</legend>
+        {Object.entries(ROLES).map(([key, r]) => (
+          <label key={key} className="role-option" style={{ '--accent': r.color }}>
+            <input type="radio" name="role" value={key} checked={role === key} onChange={() => setRole(key)} />
+            <i className={'fa-solid ' + r.icon} />{r.label}
+          </label>
+        ))}
+      </fieldset>}
+      <p className="muted small">{mechanic ? 'They sign in at this site and see only their own job board.' : ROLES[role].hint}</p>
+      {!mechanic && <label>Full name<input name="name" required maxLength={100} autoFocus /></label>}
+      <div className="member-grid">
+        <label><span>Email {loginOptional && <span className="muted small">(optional)</span>}</span>
+          <input name="email" type="email" required={!loginOptional} maxLength={254} autoFocus={Boolean(mechanic)} /></label>
+        <label><span>Phone <span className="muted small">(optional)</span></span><input name="phone" type="tel" maxLength={30} /></label>
+      </div>
+      <label><span>Password {loginOptional && <span className="muted small">(needed with an email)</span>}</span>
+        <div className="input-wrap">
+          <input name="password" type={show ? 'text' : 'password'} minLength={6} required={!loginOptional} autoComplete="new-password" />
+          <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'}>
+            <i className={'fa-regular ' + (show ? 'fa-eye-slash' : 'fa-eye')} />
+          </button>
+        </div>
+      </label>
+      <p className="muted small">
+        {loginOptional ? 'Leave email and password blank for a mechanic who will not sign in. ' : ''}
+        At least 6 characters; share it with them. If the email already has a customer account, they keep their own password.
+      </p>
+      {error && <p className="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
+        <button className="btn" disabled={busy}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Saving...</> : mechanic ? 'Create login' : 'Add member'}</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+export function AdminTeam() {
   const { profile } = useAuth();
-  const [data, setData] = useState({ mechanics: [], customers: [], admins: [], staff: [] });
+  const [data, setData] = useState(null);
+  const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(null); // {} = new member, { mechanic } = give that mechanic a login
   const [toast, setMsg] = useMsg();
   const load = () => api('/admin/mechanics').then(setData).catch(e => setMsg(e.message));
   useEffect(() => { load(); }, []);
 
-  const submit = (path) => async e => {
-    e.preventDefault();
-    const form = e.target;
-    try { const r = await api(path, { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.reset(); setMsg(r.message || 'Saved.'); load(); }
-    catch (err) { setMsg(err.message); }
-  };
-  async function removeAdmin(a) {
-    if (!await ask({ title: 'Remove admin access?', message: `${a.email} becomes a normal customer account.`, confirm: 'Remove', danger: true })) return;
-    try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
-  }
+  const members = data ? [
+    ...data.admins.map(p => ({ key: p.id, role: 'admin', name: p.name, email: p.email, phone: p.phone, user: p })),
+    ...data.staff.map(p => ({ key: p.id, role: 'staff', name: p.name, email: p.email, phone: p.phone, user: p })),
+    ...data.mechanics.map(m => {
+      const p = m.profiles?.[0];
+      return { key: 'm' + m.id, role: 'mechanic', name: m.name, email: p?.email, phone: p?.phone, user: p, mechanic: m };
+    }),
+  ] : [];
+  const q = search.trim().toLowerCase();
+  const visible = members.filter(m => (!filter || m.role === filter) && [m.name, m.email, m.phone].some(v => v?.toLowerCase().includes(q)));
 
-  async function editStaff(st) {
-    const v = await ask({ title: 'Edit staff', message: st.email, fields: [{ name: 'name', label: 'Name', value: st.name }, { name: 'phone', label: 'Phone', value: st.phone }] });
-    if (!v) return;
-    const { name, phone } = v;
-    try { setMsg((await api(`/admin/staff/${st.id}`, { method: 'PATCH', body: { name, phone } })).message); load(); } catch (err) { setMsg(err.message); }
+  async function run(request) {
+    try { setMsg((await request).message); load(); } catch (e) { setMsg(e.message); }
   }
-
-  async function del(path, question) {
-    if (!await ask({ title: 'Are you sure?', message: question, confirm: 'Remove', danger: true })) return;
-    try { setMsg((await api(path, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
+  async function edit(m) {
+    const v = await ask({ title: 'Edit details', message: m.email, fields: [{ name: 'name', label: 'Full name', value: m.name }, { name: 'phone', label: 'Phone', value: m.phone }] });
+    if (v) run(api(`/admin/team/${m.user.id}`, { method: 'PATCH', body: v }));
+  }
+  async function removeLogin(m) {
+    if (await ask({ title: 'Remove login?', message: `${m.email} can no longer sign in. ${m.name} stays on the mechanic list.`, confirm: 'Remove login', danger: true }))
+      run(api(`/admin/mechanics/access/${m.user.id}`, { method: 'DELETE' }));
+  }
+  async function remove(m) {
+    const [path, message] = m.mechanic
+      ? [`/admin/mechanics/${m.mechanic.id}`, `${m.name} is taken off the mechanic list.${m.user ? ' Their login becomes a customer account.' : ''}`]
+      : [`/admin/${m.role === 'admin' ? 'admins' : 'staff'}/${m.user.id}`, `${m.email} loses ${ROLES[m.role].label.toLowerCase()} access and becomes a customer account.`];
+    if (await ask({ title: `Remove ${m.name || m.email}?`, message, confirm: 'Remove', danger: true })) run(api(path, { method: 'DELETE' }));
   }
 
   return <>
     {toast}
-    <h1>Staff & Mechanics</h1>
-    <form className="card row" onSubmit={submit('/admin/mechanics')}>
-      <input name="name" className="grow" required placeholder="New mechanic's full name..." />
-      <button className="btn"><i className="fa-solid fa-plus" /> Add Mechanic</button>
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/mechanics/grant')}>
-      <h3>Grant Mechanic Portal Access</h3>
-      <p className="muted small">The mechanic first registers a normal account; then link it to their mechanic profile here.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <Select name="mechanic_id" required className="grow" placeholder="Mechanic profile"
-          options={data.mechanics.map(m => ({ value: m.id, label: m.name }))} />
-        <button className="btn"><i className="fa-solid fa-key" /> Grant Access</button>
-      </div>
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/admins')}>
-      <h3>Admins</h3>
-      <p className="muted small">Promote a registered customer account to admin. They sign in to this admin site with their own password.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <button className="btn" onClick={async e => { e.preventDefault(); const f = e.currentTarget.form; if (f.reportValidity() && await ask({ title: 'Make admin?', message: 'This user gets full admin access.', confirm: 'Make admin', icon: 'fa-user-shield' })) f.requestSubmit(); }}><i className="fa-solid fa-user-shield" /> Make Admin</button>
-      </div>
-      {data.admins.map(a => (
-        <div key={a.id} className="row between list-row">
-          <span><i className="fa-solid fa-user-shield muted" /> {a.email}{a.name ? <span className="muted small"> ({a.name})</span> : ''}</span>
-          {a.id === profile.id ? <span className="muted small">You</span> :
-            <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)} title="Remove admin access" aria-label="Remove admin access"><i className="fa-solid fa-user-minus" /></button>}
-        </div>
-      ))}
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/staff')}>
-      <h3>Front-desk Staff</h3>
-      <p className="muted small">Staff sign in here with their own account and can manage job cards, payments, the calendar and messages. They cannot see revenue, services or this page.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <input name="name" maxLength={100} placeholder="Full name (optional)" />
-        <input name="phone" type="tel" maxLength={30} placeholder="Phone (optional)" />
-        <button className="btn"><i className="fa-solid fa-id-badge" /> Add Staff</button>
-      </div>
-      {data.staff.length === 0 && <p className="muted small">No staff yet.</p>}
-      {data.staff.map(st => (
-        <div key={st.id} className="row between list-row">
-          <span><i className="fa-solid fa-id-badge muted" /> {st.name || st.email}
-            <span className="muted small"> {st.name ? st.email : ''}{st.phone ? ` · ${st.phone}` : ''}</span></span>
-          <span className="row">
-            <button type="button" className="btn-sm icon-only" onClick={() => editStaff(st)} title="Edit details" aria-label={`Edit ${st.email}`}><i className="fa-solid fa-pen" /></button>
-            <button type="button" className="btn-sm danger icon-only" onClick={() => del(`/admin/staff/${st.id}`, `Remove staff access from ${st.email}? They become a normal customer account.`)} title="Remove staff access" aria-label={`Remove staff access from ${st.email}`}><i className="fa-solid fa-user-minus" /></button>
-          </span>
-        </div>
-      ))}
-    </form>
+    {adding && <AddMember mechanic={adding.mechanic} close={() => setAdding(null)} saved={msg => { setAdding(null); setMsg(msg); load(); }} />}
+    <div className="page-head">
+      <div><h1>Staff</h1><p className="muted">Admins, front-desk staff and mechanics. Adding someone creates their sign-in.</p></div>
+      <button className="btn" onClick={() => setAdding({})}><i className="fa-solid fa-user-plus" /> Add member</button>
+    </div>
+    <div className="toolbar">
+      <input type="search" className="grow" aria-label="Search staff" placeholder="Search by name, email or phone" value={search} onChange={e => setSearch(e.target.value)} />
+    </div>
+    <div className="status-pills" aria-label="Filter by role">
+      {[['', 'Everyone'], ...Object.entries(ROLES).map(([key, r]) => [key, r.plural])].map(([value, label]) =>
+        <button key={label} type="button" className="chip" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+          {label} <span className="chip-count">{members.filter(m => !value || m.role === value).length}</span>
+        </button>)}
+    </div>
     <div className="table-card">
-      <table className="data-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Login</th><th>Status</th><th></th></tr></thead>
-        <tbody>{data.mechanics.map(m => (
-          <tr key={m.id}>
-            <td className="mono">#{m.id}</td><td>{m.name}</td>
-            <td className="muted small">{m.profiles?.length ? m.profiles.map(p => (
-              <div key={p.id}>{p.email} <button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/access/${p.id}`, `Remove mechanic portal access from ${p.email}?`)} title="Revoke portal access" aria-label="Revoke portal access"><i className="fa-solid fa-user-slash" /></button></div>
-            )) : 'No login yet'}</td>
-            <td><span className={'badge ' + (m.is_available ? 'badge-success' : 'badge-warning')}>{m.is_available ? 'Available' : 'Busy'}</span></td>
-            <td><button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/${m.id}`, `Remove mechanic ${m.name}? Their login (if any) becomes a customer account.`)} title="Remove mechanic" aria-label="Remove mechanic"><i className="fa-solid fa-trash" /></button></td>
-          </tr>
-        ))}</tbody>
+      <table className="data-table team-table">
+        <thead><tr><th>Member</th><th>Role</th><th>Phone</th><th>Status</th><th /></tr></thead>
+        <tbody>
+          {!data && <tr><td colSpan={5} className="center muted">Loading...</td></tr>}
+          {data && !visible.length && <tr><td colSpan={5} className="center muted">No matching team members.</td></tr>}
+          {visible.map(m => {
+            const r = ROLES[m.role], you = m.user?.id === profile.id;
+            return <tr key={m.key}>
+              <td><div className="member-cell" style={{ '--accent': r.color }}>
+                <span className="avatar">{(m.name || m.email)[0].toUpperCase()}</span>
+                <div>
+                  <strong>{m.name || m.email}</strong>{you && <span className="muted small"> (you)</span>}
+                  <div className="muted small">{!m.email ? 'No login' : m.name ? m.email : ''}</div>
+                </div>
+              </div></td>
+              <td><span className="badge role-badge" style={{ '--accent': r.color }}><i className={'fa-solid ' + r.icon} /> {r.label}</span></td>
+              <td>{m.phone || <span className="muted">-</span>}</td>
+              <td>{m.mechanic
+                ? <span className={'badge ' + (m.mechanic.is_available ? 'badge-success' : 'badge-warning')}>{m.mechanic.is_available ? 'Available' : 'On a job'}</span>
+                : <span className="muted small">Can sign in</span>}</td>
+              <td className="row-actions"><RowMenu label={`Actions for ${m.name || m.email}`}>
+                {m.user && <button role="menuitem" onClick={() => edit(m)}><i className="fa-solid fa-pen" /> Edit details</button>}
+                {m.mechanic && !m.user && <button role="menuitem" onClick={() => setAdding({ mechanic: m.mechanic })}><i className="fa-solid fa-key" /> Give login</button>}
+                {m.mechanic && m.user && <button role="menuitem" onClick={() => removeLogin(m)}><i className="fa-solid fa-user-slash" /> Remove login</button>}
+                {!you && <button role="menuitem" className="danger" onClick={() => remove(m)}><i className="fa-solid fa-user-minus" /> Remove from team</button>}
+              </RowMenu></td>
+            </tr>;
+          })}
+        </tbody>
       </table>
     </div>
   </>;
@@ -472,13 +579,13 @@ export function AdminCalendar() {
     try { await api('/admin/blocked', { method: 'POST', body: form }); setForm({ date: '', reason: '' }); load(); } catch (err) { setMsg(err.message); }
   }
   async function unblock(b) {
-    if (!await ask({ title: 'Unblock date?', message: `${fmtDate(b.date)} will be open for bookings again.`, confirm: 'Unblock', icon: 'fa-calendar-check' })) return;
+    if (!await ask({ title: 'Reopen this day?', message: `Customers can book ${fmtDate(b.date)} again.`, confirm: 'Reopen', icon: 'fa-calendar-check' })) return;
     try { await api(`/admin/blocked/${b.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
   }
 
   return <>
     {toast}
-    <h1>Manage Garage Calendar</h1>
+    <div className="page-head"><div><h1>Calendar</h1><p className="muted">Bookings by day. Close a day to stop new bookings on it.</p></div></div>
     <div className="book-layout admin-cal">
       <MonthCalendar month={month} setMonth={setMonth} dayProps={d => ({
         className: [d < today && 'past', blocked[d] && 'blocked'].filter(Boolean).join(' '),
@@ -490,18 +597,18 @@ export function AdminCalendar() {
       })} />
       <div>
         <form className="card stack" onSubmit={block}>
-          <h3>Block a Date</h3>
-          <label>Date to Block<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
+          <h3>Close a day</h3>
+          <label>Date<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
           <label>Reason<input ref={reasonRef} placeholder="e.g., Poya Day" value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
-          <button className="btn danger-bg"><i className="fa-solid fa-ban" /> Block Date</button>
+          <button className="btn">Close this day</button>
         </form>
         <div className="card">
-          <h3>Blocked Dates</h3>
-          {data.blocked.length === 0 && <p className="muted">No dates blocked.</p>}
+          <h3>Closed days</h3>
+          {data.blocked.length === 0 && <p className="muted">No closed days. Every open day can be booked.</p>}
           {data.blocked.map(b => (
             <div key={b.id} className="row between list-row">
               <span className="mono danger small">{fmtDate(b.date)}</span><span className="muted small grow">{b.reason}</span>
-              <button className="btn-sm danger" onClick={() => unblock(b)} aria-label="Unblock"><i className="fa-solid fa-trash" /></button>
+              <button className="btn-sm danger icon-only" onClick={() => unblock(b)} title="Reopen this day" aria-label={`Reopen ${fmtDate(b.date)}`}><i className="fa-solid fa-xmark" /></button>
             </div>
           ))}
         </div>
@@ -549,10 +656,10 @@ export function AdminChat() {
 
   return <>
     {toast}
-    <h1>Customer Messages</h1>
+    <div className="page-head"><div><h1>Messages</h1><p className="muted">Chats started from the customer site.</p></div></div>
     <div className="chat-admin">
       <div className="card chat-list">
-        {sessions.length === 0 && <p className="muted">No conversations yet.</p>}
+        {sessions.length === 0 && <p className="muted">No conversations yet. They appear here when a customer starts a chat.</p>}
         {sessions.map(s => (
           <button key={s.id} className={'chat-item' + (s.id === active ? ' active' : '')} onClick={() => open(s.id)}>
             <div className="row between">
@@ -565,7 +672,7 @@ export function AdminChat() {
         ))}
       </div>
       <div className="card chat-main">
-        {!chat ? <p className="muted center">{active ? 'Loading...' : 'Select a conversation.'}</p> : <>
+        {!chat ? <p className="muted center chat-empty">{active ? 'Loading...' : 'Pick a conversation to read and reply.'}</p> : <>
           <div className="row between chat-head">
             <div><strong>{chat.first_name} {chat.last_name}</strong> <span className="muted small">{chat.email} · {chat.online ? 'Online' : 'Offline'}</span></div>
             <div className="row">

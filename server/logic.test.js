@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateError, nextServiceMileage, money, toCsv, monthRange, slotStarted } from './logic.js';
+import { dateError, lastBookingDay, realEmail, nextServiceMileage, money, toCsv, monthRange, slotStarted } from './logic.js';
 
 test('dateError', () => {
   assert.equal(dateError('2026-12-17', '2026-12-16'), null);          // Thursday
@@ -9,6 +9,15 @@ test('dateError', () => {
   assert.match(dateError('2026-12-20', '2026-12-16'), /Sunday/);      // 2026-12-20 is a Sunday
   assert.match(dateError('2026-02-30', '2026-01-01'), /Invalid/);
   assert.match(dateError('17/12/2026', '2026-01-01'), /Invalid/);
+  assert.equal(lastBookingDay('2026-12-16'), '2027-02-14');
+  assert.equal(dateError('2027-02-13', '2026-12-16'), null);          // a Saturday, still inside 60 days
+  assert.match(dateError('2027-02-15', '2026-12-16'), /60 days ahead/);
+});
+
+test('realEmail hides only the walk-in placeholder', () => {
+  assert.equal(realEmail('walk-in-1a2b3c4d@walk-in.invalid'), '');
+  assert.equal(realEmail('sam@example.org'), 'sam@example.org');
+  assert.equal(realEmail(null), '');
 });
 
 test('nextServiceMileage', () => {

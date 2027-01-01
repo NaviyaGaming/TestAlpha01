@@ -27,7 +27,7 @@ export const catalogue = rows => rows.map(row => {
 });
 
 // "2025 Toyota Allion · Car · CCC-1234 · Petrol · White", as the customer site writes it. Older bookings only have the first part.
-const vehicleText = v => [`${v.year} ${v.make} ${v.model}`, { suv: 'SUV' }[v.type] || v.type[0].toUpperCase() + v.type.slice(1), v.plate_no, v.fuel, v.color].filter(Boolean).join(' · ');
+export const vehicleText = v => [`${v.year} ${v.make} ${v.model}`, { suv: 'SUV' }[v.type] || v.type[0].toUpperCase() + v.type.slice(1), v.plate_no, v.fuel, v.color].filter(Boolean).join(' · ');
 export function parseVehicle(text) {
   const [name, ...rest] = text.split(' · ');
   const [, year, make, model] = /^(?:(\d{4}) )?((?:Alfa|Asia|Aston|Austin|DS|GAC|Land) \S+|\S+) ?(.*)$/.exec(name) || [null, null, name, ''];
@@ -62,7 +62,7 @@ export function jobFrom(b, bill, work) {
   if (b.mechanic_ids?.length || !['ready', 'delivered'].includes(job.stage)) job.mechanicIds = b.mechanic_ids || []; // the database frees the team at "ready"
   return {
     ...job, id: b.id, vehicleId: b.vehicle_id ?? 'b' + b.id, customerId: b.user_id, odo: b.vehicle_mileage, paid: !!b.paid_at,
-    parts: bill.parts, partsTotal: bill.partsTotal, bookedFor: slotStart(b), stageAt: job.stageAt ?? Date.parse(b.paid_at || b.created_at),
+    parts: bill.parts, partsTotal: bill.partsTotal, bookedFor: slotStart(b), date: b.booking_date, time: b.booking_time, stageAt: job.stageAt ?? Date.parse(b.paid_at || b.created_at),
   };
 }
 

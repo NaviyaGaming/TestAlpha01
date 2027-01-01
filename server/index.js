@@ -5,12 +5,12 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import {
-  SLOTS, STATUSES, MECHANIC_STATUSES, CANCELLABLE, NEEDS_MECHANIC,
-  dateError, toCsv, clean, monthRange, slotStarted, today,
+  SLOTS, STATUSES, MECHANIC_STATUSES, NEEDS_MECHANIC, MAX_UPCOMING, WALK_IN,
+  dateError, lastBookingDay, realEmail, toCsv, clean, monthRange, slotStarted, today,
 } from './logic.js';
 import { invoicePdf } from './docs.js';
 import { notify } from './email.js';
-import { mountWorkshop } from './workshop.js';
+import { mountWorkshop, vehicleText } from './workshop.js';
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, CORS_ORIGINS = '', TRUST_PROXY } = process.env;
 // All "today", slot and dashboard dates are the shop's local time, wherever the API is hosted.
@@ -87,6 +87,13 @@ const lockedJob = handler => (req, res) => withJobLock(req.params.id, () => hand
 async function getBooking(id) {
   const b = must(await db.from('bookings').select('*, profiles(name, email, phone), ' + JOB_PARTS).eq('id', id).maybeSingle());
   return b || fail(404, 'Booking not found.');
+}
+
+// A customer can change their own booking; the front desk can change it for them.
+const isDesk = user => ['admin', 'staff'].includes(user.role);
+async function customerBooking(req) {
+  const b = await getBooking(req.params.id);
+  return b.user_id === req.user.id || isDesk(req.user) ? b : fail(404, 'Booking not found.');
 }
 
 // ---------- profile ----------
@@ -173,7 +180,7 @@ app.get('/api/availability', auth, async (req, res) => {
   ])).map(must);
   const taken = {};
   for (const r of rows) (taken[r.booking_date] ??= []).push(r.booking_time);
-  res.json({ taken, blocked, slots: SLOTS });
+  res.json({ taken, blocked, slots: SLOTS, until: lastBookingDay() });
 });
 
 // ---------- customer bookings ----------
@@ -192,40 +199,39 @@ function validateSlot(date, time) {
 }
 
 app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
-  const b = await getBooking(req.params.id);
-  if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
+  const b = await customerBooking(req);
   if (b.status !== 'Booked') fail(409, 'Only booked appointments can be rescheduled.');
   const { date, time, previousDate, previousTime } = req.body;
   validateSlot(date, time);
   if (date === b.booking_date && time === b.booking_time) fail(400, 'Choose a different slot.');
   if (previousDate !== b.booking_date || previousTime !== b.booking_time)
-    fail(409, 'Appointment changed. Reopen it from your history.');
+    fail(409, 'This appointment changed. Reopen it and try again.');
   const blocked = must(await db.from('blocked_dates').select('id').eq('date', date));
   if (blocked.length) fail(400, 'The service center is closed that day.');
   const result = await db.from('bookings').update({ booking_date: date, booking_time: time })
-    .eq('id', b.id).eq('user_id', req.user.id).eq('status', 'Booked')
+    .eq('id', b.id).eq('status', 'Booked')
     .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select('*, ' + JOB_PARTS).maybeSingle();
   if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
-  const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
-  void notify('reschedule', updated, req.user);
+  const updated = must(result) || fail(409, 'This booking changed. Reopen it and try again.');
+  void notify('reschedule', updated, b.profiles);
   res.json(invoiceFor(updated));
 });
 
-app.post('/api/bookings', auth, async (req, res) => {
-  const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
+async function createBooking(customer, body) {
+  const { service_id, vehicle, vehicle_id, mileage, date, time } = body;
   const vehicleDetails = clean(vehicle, 250) || fail(400, 'Vehicle details are required.');
-  const spec = { type: clean(req.body.spec?.type, 20), model: clean(req.body.spec?.model, 60), fuel: clean(req.body.spec?.fuel, 20) };
+  const spec = { type: clean(body.spec?.type, 20), model: clean(body.spec?.model, 60), fuel: clean(body.spec?.fuel, 20) };
   const problem = vehicleError(spec);
   if (problem) fail(400, problem);
-  if (!normalizePlate(req.body.spec?.plate)) fail(400, plateHelp);
+  if (!normalizePlate(body.spec?.plate)) fail(400, plateHelp);
   const km = Number(mileage);
   if (mileage === '' || mileage == null || !Number.isSafeInteger(km) || km < 0) fail(400, 'Please enter the current mileage.');
   validateSlot(date, time);
-  const ids = req.body.service_ids ?? [service_id];
+  const ids = body.service_ids ?? [service_id];
   if (!Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0) ||
       new Set(ids).size !== ids.length) fail(400, 'Select one or more distinct services.');
   const [savedRow, blockedRows, packages] = (await Promise.all([
-    vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', req.user.id).maybeSingle() : { data: null },
+    vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', customer.id).maybeSingle() : { data: null },
     db.from('blocked_dates').select('id').eq('date', date),
     db.from('service_packages').select('*').in('id', ids),
   ])).map(must);
@@ -237,33 +243,51 @@ app.post('/api/bookings', auth, async (req, res) => {
   if (saved && km < saved.mileage) fail(400, `Mileage cannot be lower than the last recorded ${saved.mileage} km.`);
   const byId = new Map(packages.map(s => [s.id, s]));
   const items = ids.map(id => byId.get(id));
-  if (req.body.service_ids && items.some((s, i) => {
-    const shown = req.body.quoted?.[i];
+  if (body.service_ids && items.some((s, i) => {
+    const shown = body.quoted?.[i];
     return shown?.price !== s.price || shown?.service_name !== s.service_name || shown?.est_time !== s.est_time;
   })) fail(409, 'A service changed. Please review the latest prices and select again.');
   const pkg = quote(items);
   if (pkg.price >= 1e10) fail(400, 'Booking total exceeds the maximum amount.');
 
   const { data, error } = await db.from('bookings').insert({
-    user_id: req.user.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
+    user_id: customer.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
     price: pkg.price, vehicle_mileage: km, booking_date: date, booking_time: time,
   }).select().single();
   if (error?.code === '23505') fail(409, 'Sorry, that slot was just taken. Please pick another.');
   if (error) throw error;
   if (saved && data.vehicle_mileage > saved.mileage) must(await db.from('vehicles').update({ mileage: data.vehicle_mileage }).eq('id', saved.id));
 
-  void notify('booking', data, req.user);
-  res.status(201).json(presentBooking(data));
+  void notify('booking', data, customer);
+  return presentBooking(data);
+}
+
+app.post('/api/bookings', auth, (req, res) => withJobLock(req.user.id, async () => {
+  const upcoming = must(await db.from('bookings').select('id').eq('user_id', req.user.id).eq('status', 'Booked').gte('booking_date', today()));
+  if (upcoming.length >= MAX_UPCOMING) fail(409, `You already have ${MAX_UPCOMING} upcoming bookings. Cancel one, or call us to book another.`);
+  res.status(201).json(await createBooking(req.user, req.body));
+}));
+
+// A customer on the phone: the front desk books for them, and the saved vehicle answers what the website would ask.
+app.post('/api/admin/bookings', desk, async (req, res) => {
+  const v = must(await db.from('vehicles').select('*, profiles(id, name, email, phone)').eq('id', Number(req.body.vehicle_id) || 0).maybeSingle())
+    || fail(404, 'Vehicle not found.');
+  res.status(201).json(await createBooking(v.profiles, { ...req.body, vehicle_id: v.id, vehicle: vehicleText(v), mileage: v.mileage,
+    spec: { type: v.type, model: v.model, fuel: v.fuel, plate: v.plate_no } }));
 });
 
+// Only before drop-off. Once the car is here it has to stay on the board until it is handed back.
 app.post('/api/bookings/:id/cancel', auth, lockedJob(async (req, res) => {
-  const b = await getBooking(req.params.id);
-  if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
-  if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
+  const b = await customerBooking(req);
+  const noShow = req.body?.noShow === true;
+  if (b.status !== 'Booked') fail(400, 'Only a booking that hasn’t been checked in can be cancelled. Please contact the workshop.');
+  if (noShow && !isDesk(req.user)) fail(403, 'Access denied.');
+  if (noShow && !slotStarted(b.booking_date, b.booking_time)) fail(400, 'This appointment hasn’t started yet.');
   if (invoiceFor(b).parts.length) fail(409, 'Parts have been issued for this vehicle. Contact the workshop to arrange a return before cancellation.');
-  if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
-  void notify('cancel', b, req.user);
-  res.json({ message: 'Booking cancelled.' });
+  const fields = { status: 'Cancelled', assigned_mechanic_id: null, ...(noShow && b.workshop && { workshop: { ...b.workshop, noShow } }) };
+  if (!(await updateJob(b, fields)).length) fail(409, 'Job changed. Please refresh.');
+  void notify(noShow ? 'no-show' : 'cancel', b, b.profiles);
+  res.json({ message: noShow ? 'Marked as a no-show.' : 'Booking cancelled.' });
 }));
 
 app.post('/api/bookings/:id/rating', auth, async (req, res) => {
@@ -446,7 +470,7 @@ app.post('/api/admin/bookings/:id/updates', desk, async (req, res) => {
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [
-    `INV-${b.id}`, b.profiles?.email, b.vehicle_details, b.service_name, b.est_time, b.serviceTotal,
+    `INV-${b.id}`, realEmail(b.profiles?.email), b.vehicle_details, b.service_name, b.est_time, b.serviceTotal,
     b.parts.map(p => `${p.quantity} x ${p.name}`).join(', '), b.partsTotal, b.price, b.status,
     b.paid_at ? 'Paid' : 'Unpaid', b.booking_date, b.booking_time, b.team.join(', '), b.created_at]);
   res.type('csv').attachment('torquepoint_bookings.csv')
@@ -725,8 +749,6 @@ app.delete('/api/admin/chats/:id', desk, async (req, res) => {
 });
 
 // ---------- customers (front desk adds walk-ins and their vehicles) ----------
-// Walk-ins who give no email get a placeholder address on this reserved domain; notify skips it.
-const WALK_IN = '@walk-in.invalid';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CUSTOMER_FIELDS = 'id, email, name, phone, address, created_at';
 
@@ -882,7 +904,7 @@ mountInventory(app, admin, getBooking, db);
 mountWorkshop(app, { db, must, fail, auth, role, getBooking, updateJob, invoiceFor, notify, getBusiness, addTeamMember, forgetProfiles });
 // workshop holds internal notes (migration 010), so it never goes out with a booking.
 function invoiceFor({ job_parts, workshop, ...b }) {
-  return presentBooking(b, b.paid_at ? [] : jobLines(job_parts));
+  return { ...presentBooking(b, b.paid_at ? [] : jobLines(job_parts)), noShow: !!workshop?.noShow };
 }
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

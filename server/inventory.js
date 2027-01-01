@@ -34,10 +34,11 @@ export function inventoryStore(db) {
 
 // One API instance handles a job at a time. Avoid interleaving a payment,
 // cancellation or status transition with a parts change on the same job.
+// Also takes a customer's id, so one customer's bookings are saved one at a time.
 // ponytail: in-process lock, move it into SQL (lock the booking row) if the API ever runs more than one instance.
 const changing = new Set();
 export async function withJobLock(id, operation) {
-  const key = Number(id);
+  const key = Number(id) || id;
   if (changing.has(key)) throw new InventoryError('This job is being updated. Please retry.', 409);
   changing.add(key);
   try { return await operation(); }

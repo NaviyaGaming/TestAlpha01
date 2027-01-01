@@ -274,7 +274,7 @@ export function JobCards() {
       {rows?.map(b => {
         const open = tab => setSheet({ job: b, tab });
         return <article key={b.id} className="job-tile" data-status={b.status}>
-          <div className="job-tile-top"><span className="mono small muted">#INV-{b.id}</span><StatusBadge status={b.status} /></div>
+          <div className="job-tile-top"><span className="mono small muted">#INV-{b.id}</span><StatusBadge status={b.status} noShow={b.noShow} /></div>
           <div>
             <h3><button className="job-open" onClick={() => open('overview')}>{vehicleName(b)}</button></h3>
             <p className="muted small">{[b.vehicles?.plate_no, `${b.vehicle_mileage} km`].filter(Boolean).join(' · ')}</p>

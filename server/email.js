@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { invoicePdf } from './docs.js';
-import { money, nextServiceMileage } from './logic.js';
+import { money, nextServiceMileage, realEmail } from './logic.js';
 
 export function smtpTransport(env) {
   const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass } = env;
@@ -32,6 +32,7 @@ function content(event, job, message) {
     case 'booking': return ['Booking confirmed', 'Your appointment is confirmed.'];
     case 'reschedule': return ['Appointment rescheduled', 'Your new appointment replaces your previous time.'];
     case 'cancel': return ['Booking cancelled', 'Your appointment has been cancelled.'];
+    case 'no-show': return ['Missed appointment', 'We didn’t see you at your appointment, so we cancelled it. You can book a new time whenever it suits you.'];
     case 'update': return ['Workshop update', message];
     case 'review': return ['Reply to your review', message];
     case 'payment': return ['Payment received', 'Thank you for your payment. Your itemized PDF invoice is attached.'];
@@ -46,13 +47,16 @@ export function renderNotification(event, job, customer, message, appUrl) {
   const complete = event === 'status' && job.status === 'Completed';
   const facts = [
     ['Vehicle', job.vehicle_details], ['Service', job.service_name],
-    [event === 'cancel' ? 'Cancelled slot' : 'Appointment', job.booking_date + ' · ' + job.booking_time],
+    [['cancel', 'no-show'].includes(event) ? 'Cancelled slot' : 'Appointment', job.booking_date + ' · ' + job.booking_time],
   ];
   if (event === 'update') facts.push(['Status', job.status]);
   if (event === 'booking') facts.push(['Service charges', money(job.price)]);
   if (event === 'payment') facts.push(['Services', money(job.serviceTotal)], ['Spare parts', money(job.partsTotal)], ['Total paid', money(job.price)]);
-  if (complete) facts.push(['Mileage', job.vehicle_mileage + ' km'],
-    ['Estimated next service', nextServiceMileage(job.service_name, job.vehicle_mileage) + ' km']);
+  // What the counter agreed at handover. Jobs completed in the old admin app have no plan, so estimate one.
+  const plan = job.workshop?.handover;
+  if (complete) facts.push(['Mileage', job.vehicle_mileage + ' km'], plan?.km
+    ? ['Next service', `${plan.km} km or by ${new Date(plan.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`]
+    : ['Estimated next service', nextServiceMileage(job.service_name, job.vehicle_mileage) + ' km']);
   const greeting = customer.name ? 'Hi ' + customer.name + ',' : 'Hello,';
   const subject = 'TorquePoint · ' + title + ' · #INV-' + job.id;
   const url = new URL(appUrl || 'http://localhost:5173');
@@ -84,7 +88,7 @@ export function renderNotification(event, job, customer, message, appUrl) {
 export function createNotifier(env, transport = smtpTransport(env)) {
   return async function notify(event, job, customer, message, business) {
     if (!transport) return 'disabled';
-    if (customer?.email?.endsWith('.invalid')) return 'disabled'; // walk-in customers without an email
+    if (customer?.email && !realEmail(customer.email)) return 'disabled'; // walk-in customers without an email
     if (!customer?.email || /[\r\n,;<>]/.test(customer.email)) return 'failed';
     try {
       const mail = renderNotification(event, job, customer, message, env.APP_URL);

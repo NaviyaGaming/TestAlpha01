@@ -22,7 +22,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
 ## Setup
 
 1. **Supabase project**
-   - In SQL Editor, run [schema.sql](supabase/schema.sql) followed by [006_inventory.sql](supabase/migrations/006_inventory.sql) for a new database. For an existing TorquePoint database, run [TorquePoint_update.sql](supabase/updates/TorquePoint_update.sql) or apply the individual migrations in numerical order, including both 005 files.
+   - In SQL Editor, for a new database run [schema.sql](supabase/schema.sql), then these in order: [006_inventory.sql](supabase/migrations/006_inventory.sql), [007_job_updates.sql](supabase/migrations/007_job_updates.sql), [008_business.sql](supabase/migrations/008_business.sql), [009_hr_pr.sql](supabase/migrations/009_hr_pr.sql), [010_workshop.sql](supabase/migrations/010_workshop.sql). The apps need all of them. For an existing TorquePoint database, run [TorquePoint_update.sql](supabase/updates/TorquePoint_update.sql) or apply the individual migrations in numerical order, including both 005 files.
    - Optional sample inventory: run [007_opening_stock.sql](supabase/migrations/optional/007_opening_stock.sql) after inventory setup. This is the same snapshot as TorquePoint_stock.sql. It skips existing SKUs and imports opening quantities without past transactions.
    - Authentication -> URL Configuration: Site URL `http://localhost:5173`; Redirect URLs add `http://localhost:5173/**`.
 2. **Env files** (copy each `.env.example` to `.env`)
@@ -34,6 +34,7 @@ The two frontends are independent projects (own package.json, .env, build, deplo
    npm run dev:server     # API    http://localhost:4100
    npm run dev:client     # customers http://localhost:5173
    npm run dev:admin      # staff     http://localhost:5174
+   npm run dev:staff      # new staff app http://localhost:5175
    ```
 4. **Make yourself admin**: register on the customer site, then in SQL Editor:
    ```sql
@@ -50,17 +51,22 @@ The two frontends are independent projects (own package.json, .env, build, deplo
 
 ## Production
 
-`npm run build` builds `client-app/dist` and `admin-app/dist`; host each as a static site (any SPA host).
+`npm run build` builds `client-app/dist`, `admin-app/dist` and `staff-app/dist`; host each as a static site (any SPA host).
 Run the API with `npm --prefix server start`. In `server/.env` set `APP_URL` (customer site URL, used in emails) and
-`CORS_ORIGINS` (both site origins). In each app's `.env` set `VITE_API_URL` to the API origin.
+`CORS_ORIGINS` (every site's origin). Add the customer site's `/**` address to Supabase's Redirect URLs, or sign-in and password reset links won't come back to it. In each app's `.env` set `VITE_API_URL` to the API origin.
 
 ## Tests
 
-`npm test` — business rules (dates, slots, mileage reminder, CSV escaping).
+`npm test` — business rules, plus the booking endpoints running against a small in-memory stand-in for Supabase (`server/fake-supabase.js`). It never touches the real database.
 
 ## Booking statuses
 
 `Booked → Vehicle Received → Awaiting Parts → In Progress → Ready for Pickup → Completed` (or `Cancelled`).
+
+- **Cancelling** is only possible while a job is `Booked`. After check-in the vehicle stays on the staff board until it is handed back.
+- **Online limits:** a customer can have 3 upcoming bookings, up to 60 days ahead (`MAX_UPCOMING` and `MAX_DAYS_AHEAD` in `server/logic.js`). The front desk can book past the limit of 3.
+- **For a customer who calls:** in the staff app, choose **Book a visit**, or open a booking to **Move** or **Cancel** it. Once the appointment time has started, **Cancel booking** also offers **Customer didn't come**.
+
 ## Front-desk staff
 
 Run [005_staff_role.sql](supabase/migrations/005_staff_role.sql) once on an existing database (new installs get it from schema.sql). The new staff member registers a normal account; an admin then adds them under Staff > Front-desk Staff. Staff sign in at the staff site and can use the dashboard (no revenue), job cards, payments, calendar and messages. Services, staff management and CSV export stay admin-only.

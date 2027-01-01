@@ -81,10 +81,86 @@ export function Login() {
       <form onSubmit={submit} className="stack">
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>
         <label>Password<PasswordInput name="password" required autoComplete="current-password" /></label>
+        <Link to="/forgot-password">Forgot password?</Link>
         {error && <p className="alert">{error}</p>}
         <button className="btn btn-lg" disabled={busy}>{busy ? <><i className="fa-solid fa-spinner fa-spin" /> Signing in...</> : <><i className="fa-solid fa-right-to-bracket" /> Sign In</>}</button>
       </form>
       <p className="center muted">Don't have an account? <Link to="/register">Sign Up</Link></p>
+    </AuthShell>
+  );
+}
+
+export function ForgotPassword() {
+  const [error, setError] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    const email = new FormData(e.target).get('email');
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/reset-password' });
+    setBusy(false);
+    if (error) setError(error.message);
+    else setSentTo(email);
+  }
+
+  if (sentTo) return (
+    <AuthShell title="Check your email" subtitle="">
+      <p>If <strong>{sentTo}</strong> has an account, we sent it a link to set a new password.</p>
+      <Link to="/login" className="btn btn-lg">Go to Sign In</Link>
+    </AuthShell>
+  );
+  return (
+    <AuthShell title="Forgot your password?" subtitle="Enter your email and we'll send you a link to set a new one.">
+      <form onSubmit={submit} className="stack">
+        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
+        {error && <p className="alert">{error}</p>}
+        <button className="btn btn-lg" disabled={busy}>{busy ? 'Sending...' : 'Send the link'}</button>
+      </form>
+      <p className="center muted"><Link to="/login">Back to Sign In</Link></p>
+    </AuthShell>
+  );
+}
+
+// The emailed link signs the person in and lands here. A used or expired link arrives with #error=... instead.
+export function ResetPassword() {
+  const { session, loading } = useAuth();
+  const [expired] = useState(() => window.location.hash.includes('error'));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    const f = new FormData(e.target), password = f.get('password');
+    if (password !== f.get('confirm')) return setError('Passwords do not match.');
+    setBusy(true); setError('');
+    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (error) setError(error.message);
+    else setDone(true);
+  }
+
+  if (done) return (
+    <AuthShell title="Password changed" subtitle="Use your new password next time you sign in.">
+      <Link to="/services" className="btn btn-lg">Continue</Link>
+    </AuthShell>
+  );
+  if (loading) return <div className="loading" role="status">Loading…</div>;
+  if (expired || !session) return (
+    <AuthShell title="This link no longer works" subtitle="Reset links work once and expire after a while.">
+      <Link to="/forgot-password" className="btn btn-lg">Send a new link</Link>
+    </AuthShell>
+  );
+  return (
+    <AuthShell title="Set a new password" subtitle={`For ${session.user.email}`}>
+      <form onSubmit={submit} className="stack">
+        <label>New Password<PasswordInput name="password" required minLength={6} autoComplete="new-password" /></label>
+        <label>Confirm Password<PasswordInput name="confirm" required autoComplete="new-password" /></label>
+        {error && <p className="alert">{error}</p>}
+        <button className="btn btn-lg" disabled={busy}>{busy ? 'Saving...' : 'Save new password'}</button>
+      </form>
     </AuthShell>
   );
 }

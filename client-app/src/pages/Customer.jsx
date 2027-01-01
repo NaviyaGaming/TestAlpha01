@@ -511,7 +511,7 @@ export function Book({ draft, step, go, slot, setSlot }) {
   const today = localDate();
   const blocked = Object.fromEntries((avail?.blocked || []).map(b => [b.date, b.reason]));
   const dayProps = d => {
-    const closed = busy || !avail || d < today || new Date(d + 'T00:00:00').getDay() === 0 || blocked[d] || (avail.taken[d]?.length >= SLOTS.length);
+    const closed = busy || !avail || d < today || d > avail.until || new Date(d + 'T00:00:00').getDay() === 0 || blocked[d] || (avail.taken[d]?.length >= SLOTS.length);
     return {
       className: [d < today && 'past', closed && 'disabled', blocked[d] && 'blocked', d === date && 'selected'].filter(Boolean).join(' '),
       onClick: closed ? undefined : () => { setDate(d); setTime(null); },
@@ -595,7 +595,7 @@ export function Book({ draft, step, go, slot, setSlot }) {
         </div>
       </section> : <>
         <h2>Choose a date &amp; time</h2>
-        <p className="muted">Select an available day, then choose a time. Sundays and holidays are closed.</p>
+        <p className="muted">Select an available day, then choose a time. Sundays and holidays are closed.{avail && ` You can book up to ${fmtDate(avail.until)}.`}</p>
         <div className="book-layout">
           <MonthCalendar month={month} setMonth={m => { setMonth(m); setAvail(null); setError(''); setDate(null); setTime(null); }} dayProps={dayProps} />
           <div className="card">
@@ -622,8 +622,6 @@ export function Book({ draft, step, go, slot, setSlot }) {
     </Page>
   );
 }
-
-const CANCELLABLE = ['Booked', 'Vehicle Received']; // keep in step with server/logic.js
 
 const stageNotes = {
   Booked: 'Your appointment is confirmed. Bring your vehicle at the scheduled time.',
@@ -716,7 +714,7 @@ export function HistoryTable({ bookings, onCancel, onTrack, trackedId, onInvoice
                 <button role="menuitem" onClick={() => onDownload(b.id)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
                 {b.status === 'Booked' && <Link role="menuitem" to="/book" state={{ reschedule: b }}><i className="fa-solid fa-calendar-days" /> Reschedule</Link>}
                 {b.status === 'Completed' && !rated(b) && <Link role="menuitem" to={`/rate/${b.id}`}><i className="fa-solid fa-star" /> Rate service</Link>}
-                {CANCELLABLE.includes(b.status) && <button role="menuitem" className="danger" onClick={() => onCancel(b.id)}><i className="fa-solid fa-xmark" /> Cancel booking</button>}
+                {b.status === 'Booked' && <button role="menuitem" className="danger" onClick={() => onCancel(b.id)}><i className="fa-solid fa-xmark" /> Cancel booking</button>}
               </RowMenu>}</td>
             </tr>
           );

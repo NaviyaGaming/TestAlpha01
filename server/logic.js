@@ -4,12 +4,21 @@ export const SLOTS = ['09:00 AM - 11:00 AM', '11:00 AM - 01:00 PM', '01:00 PM - 
 
 export const STATUSES = ['Booked', 'Vehicle Received', 'Awaiting Parts', 'In Progress', 'Ready for Pickup', 'Completed'];
 export const MECHANIC_STATUSES = ['Awaiting Parts', 'In Progress', 'Ready for Pickup', 'Completed'];
-export const CANCELLABLE = ['Booked', 'Vehicle Received'];
+// Online booking limits, so one person can't fill the calendar. The front desk can book past MAX_UPCOMING.
+export const MAX_UPCOMING = 3;
+export const MAX_DAYS_AHEAD = 60;
 // While a job is in one of these, it holds a mechanic.
 export const NEEDS_MECHANIC = ['Vehicle Received', 'Awaiting Parts', 'In Progress'];
 
 // Shop-local calendar date as YYYY-MM-DD (index.js pins TZ to SHOP_TZ).
 export const today = () => new Date().toLocaleDateString('en-CA');
+
+export const lastBookingDay = (todayStr = today()) =>
+  new Date(Date.parse(todayStr + 'T00:00:00Z') + MAX_DAYS_AHEAD * 864e5).toISOString().slice(0, 10);
+
+// Walk-ins who give no email get a placeholder address on this reserved domain. Never show it or mail it.
+export const WALK_IN = '@walk-in.invalid';
+export const realEmail = email => (!email || email.endsWith(WALK_IN) ? '' : email);
 
 // Returns an error message, or null if the date can be booked
 // (blocked/holiday dates are checked against the DB separately).
@@ -18,6 +27,7 @@ export function dateError(date, todayStr = today()) {
   const d = new Date(date + 'T00:00:00Z');
   if (isNaN(d) || d.toISOString().slice(0, 10) !== date) return 'Invalid date.';
   if (date < todayStr) return 'That date is in the past.';
+  if (date > lastBookingDay(todayStr)) return `Appointments open ${MAX_DAYS_AHEAD} days ahead. Pick an earlier date.`;
   if (d.getUTCDay() === 0) return 'We are closed on Sundays.';
   return null;
 }

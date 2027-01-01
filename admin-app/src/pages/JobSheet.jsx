@@ -7,7 +7,7 @@ import { JobParts } from './JobParts';
 export const vehicleName = b => b.vehicle_details.split(' · ')[0];
 
 // Colour comes from [data-status] in styles.css.
-export const StatusBadge = ({ status }) => <span className="badge status-badge" data-status={status}>{status}</span>;
+export const StatusBadge = ({ status, noShow }) => <span className="badge status-badge" data-status={status}>{noShow ? 'No-show' : status}</span>;
 export const PaidBadge = ({ job }) => job.paid_at ? <span className="badge badge-success">Paid</span>
   : job.status === 'Cancelled' ? null : <span className="badge badge-warning">Unpaid</span>;
 
@@ -31,7 +31,7 @@ export function JobSheet({ job: initial, tab: firstTab = 'overview', close }) {
     onCancel={e => { e.preventDefault(); close(); }} onClick={e => e.target === dialog.current && close()}>
     <header className="job-sheet-head">
       <div>
-        <div className="row"><span className="mono muted small">#INV-{job.id}</span><StatusBadge status={job.status} /><PaidBadge job={job} /></div>
+        <div className="row"><span className="mono muted small">#INV-{job.id}</span><StatusBadge status={job.status} noShow={job.noShow} /><PaidBadge job={job} /></div>
         <h2 id="sheet-title">{vehicleName(job)}</h2>
         <p className="muted small">{job.profiles?.name || job.profiles?.email} · {fmtDate(job.booking_date)}, {job.booking_time}</p>
       </div>

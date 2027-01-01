@@ -23,6 +23,8 @@ const auth = () => import('./pages/Public');
 const customer = () => import('./pages/Customer');
 const Login = page(auth, 'Login');
 const Register = page(auth, 'Register');
+const ForgotPassword = page(auth, 'ForgotPassword');
+const ResetPassword = page(auth, 'ResetPassword');
 const Services = page(customer, 'Services');
 const Book = page(customer, 'Book');
 const Garage = page(customer, 'Garage');
@@ -54,6 +56,8 @@ if (!configured) {
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/services" element={user(<Services />)} />
             <Route path="/book" element={user(<Book />)} />
             <Route path="/garage" element={user(<Garage />)} />

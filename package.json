@@ -2,12 +2,12 @@
   "name": "torquepoint",
   "private": true,
   "scripts": {
-    "install:all": "npm --prefix server install && npm --prefix client-app install && npm --prefix admin-app install",
+    "install:all": "npm --prefix server install && npm --prefix client-app install && npm --prefix admin-app install && npm --prefix staff-app install",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client-app run dev",
     "dev:admin": "npm --prefix admin-app run dev",
     "dev:staff": "npm --prefix staff-app run dev",
-    "build": "npm --prefix client-app run build && npm --prefix admin-app run build",
-    "test": "npm --prefix server test"
+    "build": "npm --prefix client-app run build && npm --prefix admin-app run build && npm --prefix staff-app run build",
+    "test": "npm --prefix server test && npm --prefix staff-app test"
   }
 }

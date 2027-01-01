@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Search, Phone, ChevronRight, ChevronLeft, KeyRound, CirclePause, Pencil, UserPlus, Shuffle, Undo2, Wrench, TriangleAlert, Printer } from 'lucide-react';
 import { useDb, act, api, refresh } from './store';
 import {
   STAGES, stageOf, IN_SHOP, CONCERNS, SKILLS, CHECKS, QC_CHECKS, SEND_BACK, HANDOVER_CHECKS, PAYMENTS,
   BELONGINGS, MAKES, NEXT_SERVICE, money, total, billable, servicesFor, neededSkills, nextStage, nextServiceAt,
   progress, normalizePlate, validPlate, plateHelp, samePhone, vehicleTypes, fuels, maxYear, rankMechanics,
+  SLOTS, dateError, lastBookingDay, slotStarted, today,
 } from './data';
 import {
   Plate, Avatar, Chips, Seg, Track, Sheet, CheckRow, JobHead, TopBar, toast, useRoute, go, ago, when, dayLabel,
@@ -18,10 +19,11 @@ export function AdminApp({ user }) {
   const views = {
     job: () => <AdminJob id={+id} user={user} />,
     checkin: () => <CheckIn key={id || 'walk-in'} id={id ? +id : null} user={user} />,
+    book: () => <BookVisit />,
     history: () => <History />,
     ...(user.role === 'admin' && { mechanics: () => <Mechanics /> }), // the front desk can't manage accounts
   };
-  const tab = views[page] && page !== 'job' && page !== 'checkin' ? page : '';
+  const tab = views[page] && !['job', 'checkin', 'book'].includes(page) ? page : '';
   return (
     <>
       <TopBar user={user}>
@@ -69,6 +71,7 @@ function Board() {
         </div>
         <div className="head-actions">
           <SearchBox value={q} onChange={setQ} />
+          <button className="btn" onClick={() => go('book')}>Book a visit</button>
           <button className="btn primary" onClick={() => go('checkin')}><Plus size={18} aria-hidden />Check in a vehicle</button>
         </div>
       </header>
@@ -127,13 +130,57 @@ function promiseOptions() {
   return [at(13), at(15), at(17), at(10, 1), at(17, 1)].filter(t => t > Date.now() + 30 * 60e3).slice(0, 4).map(t => ({ value: t, label: when(t) }));
 }
 
+// The vehicle step, shared by check-in and booking: pick a saved vehicle or fill in a new one.
+const NO_VEHICLE = { vehicleId: null, query: '', plate: '', make: null, model: '', year: '', carType: null, carFuel: null, name: '', phone: '' };
+const digits = s => s.replace(/\D/g, '');
+const knownCustomerOf = (db, f) => (f.vehicleId ? undefined : db.customers.find(c => samePhone(c.phone, f.phone)));
+const newVehicleProblem = (db, f) => (!validPlate(f.plate) ? plateHelp
+  : db.vehicles.some(v => !v.loose && v.plate === validPlate(f.plate)) ? 'This plate is already saved. Pick it from the list.'
+  : !f.make?.trim() || !f.model.trim() ? 'Pick the make and model.'
+  : !(f.year >= 1950 && f.year <= maxYear()) ? 'Type the year it was made.'
+  : !f.carType ? 'Pick the kind of vehicle.'
+  : !f.carFuel ? 'Pick what it runs on.'
+  : !knownCustomerOf(db, f) && !f.name.trim() ? 'Add the customer’s name.'
+  : !/^\d{10}$/.test(digits(f.phone)) ? 'Add a 10-digit phone number.' : '');
+async function saveVehicle(db, f) {
+  if (f.vehicleId) return f.vehicleId;
+  const owner = knownCustomerOf(db, f) || await api('/admin/customers', { name: f.name, phone: digits(f.phone) });
+  return (await api(`/admin/customers/${owner.id}/vehicles`, { type: f.carType, make: f.make, model: f.model, year: f.year, plate_no: f.plate, fuel: f.carFuel })).id;
+}
+
+function PickedVehicle({ vehicle, owner, onChange }) {
+  return (
+    <div className="picked">
+      <Plate no={vehicle.plate} big />
+      <div>
+        <h2>{carName(vehicle)}</h2>
+        <p>{owner.name} {owner.phone && <a className="call" href={'tel:' + owner.phone}><Phone size={14} aria-hidden />{owner.phone}</a>}</p>
+        {vehicle.odo > 0 && <p className="muted">Last odometer {vehicle.odo.toLocaleString('en-US')} km</p>}
+      </div>
+      {onChange && <button className="btn" onClick={onChange}>Change</button>}
+    </div>
+  );
+}
+
+function StepList({ steps, step, setStep }) {
+  return (
+    <ol className="steps">
+      {steps.map((s, i) => (
+        <li key={s} className={i < step ? 'past' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>
+          <button type="button" disabled={i >= step} onClick={() => setStep(i)}><span className="dot">{i + 1}</span>{s}</button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function CheckIn({ id, user }) {
   const db = useDb();
   const booked = id ? db.jobs.find(j => j.id === id && j.stage === 'booked') : null;
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [f, setF] = useState(() => ({
-    vehicleId: booked?.vehicleId || null, query: '', plate: '', make: null, model: '', year: '', carType: null, carFuel: null, name: '', phone: '',
+    ...NO_VEHICLE, vehicleId: booked?.vehicleId || null,
     type: booked?.type || null,
     refs: booked ? booked.tasks.map(t => t.ref) : [],
     concerns: booked?.concerns || [], note: booked?.note || '',
@@ -157,19 +204,10 @@ function CheckIn({ id, user }) {
   const skills = neededSkills(draft);
   const lastOdo = vehicle?.odo || 0;
   const odo = parseInt(f.odo, 10);
-  const phone = f.phone.replace(/\D/g, '');
-  const knownCustomer = !vehicle && db.customers.find(c => samePhone(c.phone, phone));
 
   const why = [
     vehicle ? (inShop ? `This vehicle is already in the workshop as job ${inShop.id}.` : !vehicle.plate && !validPlate(f.plate) ? 'Type the plate number, such as CAB-1234.' : '')
-      : !validPlate(f.plate) ? plateHelp
-      : db.vehicles.some(v => !v.loose && v.plate === validPlate(f.plate)) ? 'This plate is already saved. Pick it from the list.'
-      : !f.make?.trim() || !f.model.trim() ? 'Pick the make and model.'
-      : !(f.year >= 1950 && f.year <= maxYear()) ? 'Type the year it was made.'
-      : !f.carType ? 'Pick the kind of vehicle.'
-      : !f.carFuel ? 'Pick what it runs on.'
-      : !knownCustomer && !f.name.trim() ? 'Add the customer’s name.'
-      : !/^\d{10}$/.test(phone) ? 'Add a 10-digit phone number.' : '',
+      : newVehicleProblem(db, f),
     !f.type ? 'Choose service or repair.'
       : f.type === 'service' && !draft.tasks.length ? 'Pick at least one service.'
       : f.type === 'repair' && !f.concerns.length && !draft.tasks.length ? 'Pick what the customer reports.' : '',
@@ -191,12 +229,7 @@ function CheckIn({ id, user }) {
   async function finish() {
     setSaving(true);
     try {
-      let vehicleId = f.vehicleId;
-      if (!vehicleId) {
-        const owner = knownCustomer || await api('/admin/customers', { name: f.name, phone });
-        const v = await api(`/admin/customers/${owner.id}/vehicles`, { type: f.carType, make: f.make, model: f.model, year: f.year, plate_no: f.plate, fuel: f.carFuel });
-        vehicleId = v.id;
-      }
+      const vehicleId = await saveVehicle(db, f);
       const { message } = await api('/workshop/check-in', {
         ...(booked ? { bookingId: booked.id, plate: f.plate } : { vehicleId }), type: f.type, refs: draft.tasks.map(t => t.id), concerns: f.concerns, note: f.note,
         odo, fuel: f.fuel, damage: f.damage, belongings: f.belongings, mechanicIds: f.mechanicIds, promise: f.promise,
@@ -219,34 +252,22 @@ function CheckIn({ id, user }) {
         <div>
           <a className="back" href="#/"><ChevronLeft size={18} aria-hidden />Workshop</a>
           <h1>{booked ? 'Check in a booking' : 'Check in a vehicle'}</h1>
+          {booked && <p className="sub">Booked for {when(booked.bookedFor, true)}.</p>}
         </div>
+        {booked && <BookingActions job={booked} />}
       </header>
-      <ol className="steps">
-        {STEPS.map((s, i) => (
-          <li key={s} className={i < step ? 'past' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>
-            <button type="button" disabled={i >= step} onClick={() => setStep(i)}><span className="dot">{i + 1}</span>{s}</button>
-          </li>
-        ))}
-      </ol>
+      <StepList steps={STEPS} step={step} setStep={setStep} />
 
       {step === 0 && (vehicle ? (
         <section className="panel">
-          <div className="picked">
-            <Plate no={vehicle.plate} big />
-            <div>
-              <h2>{carName(vehicle)}</h2>
-              <p>{owner.name} {owner.phone && <a className="call" href={'tel:' + owner.phone}><Phone size={14} aria-hidden />{owner.phone}</a>}</p>
-              {vehicle.odo > 0 && <p className="muted">Last odometer {vehicle.odo.toLocaleString('en-US')} km</p>}
-            </div>
-            {!booked && <button className="btn" onClick={() => set({ vehicleId: null })}>Change</button>}
-          </div>
+          <PickedVehicle vehicle={vehicle} owner={owner} onChange={booked ? null : () => set({ vehicleId: null })} />
           {!vehicle.plate && <label className="field"><span>Plate number, missing from the booking</span><input value={f.plate} placeholder="CAB-4521" onChange={e => set({ plate: normalizePlate(e.target.value) })} /></label>}
           {otherBooking && (
             <p className="note">This vehicle has a booking for {when(otherBooking.bookedFor, true)}. <a href={'#/checkin/' + otherBooking.id}>Check in that booking instead</a></p>
           )}
         </section>
       ) : (
-        <VehicleFind db={db} f={f} set={set} knownCustomer={knownCustomer} />
+        <VehicleFind db={db} f={f} set={set} />
       ))}
 
       {step === 1 && (
@@ -319,7 +340,148 @@ function CheckIn({ id, user }) {
   );
 }
 
-function VehicleFind({ db, f, set, knownCustomer }) {
+// ---------- booking a visit for a customer who calls ----------
+const BOOK_STEPS = ['Vehicle', 'Services', 'Time'];
+
+function BookVisit() {
+  const db = useDb();
+  const [step, setStep] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [f, setF] = useState({ ...NO_VEHICLE, refs: [], slot: null });
+  const set = patch => setF(prev => ({ ...prev, ...patch }));
+  const vehicle = f.vehicleId && db.vehicles.find(v => v.id === f.vehicleId);
+  const owner = vehicle && db.customers.find(c => c.id === vehicle.customerId);
+  const other = vehicle && db.jobs.find(j => j.vehicleId === vehicle.id && j.stage === 'booked');
+  const car = vehicle || { make: f.make, model: f.model, type: f.carType, fuel: f.carFuel };
+  const work = servicesFor(db.work, { model: car.model || '', type: car.type || '', fuel: car.fuel || '' });
+  const picked = work.filter(w => f.refs.includes(w.id));
+  const why = [vehicle ? '' : newVehicleProblem(db, f), picked.length ? '' : 'Pick at least one service.', f.slot ? '' : 'Pick a day and time.'];
+
+  async function finish() {
+    setSaving(true);
+    try {
+      const b = await api('/admin/bookings', {
+        vehicle_id: await saveVehicle(db, f), service_ids: picked.map(w => w.id),
+        quoted: picked.map(({ service_name, price, est_time }) => ({ service_name, price, est_time })), ...f.slot,
+      });
+      toast(`Booked as job ${b.id}.`);
+      go('');
+      refresh();
+    } catch (e) {
+      toast(e.message, true);
+      set({ slot: null }); // most often someone else just took it
+      await refresh(); // the customer or vehicle may be saved already, as in check-in
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="wizard">
+      <header className="page-head">
+        <div>
+          <a className="back" href="#/"><ChevronLeft size={18} aria-hidden />Workshop</a>
+          <h1>Book a visit</h1>
+        </div>
+      </header>
+      <StepList steps={BOOK_STEPS} step={step} setStep={setStep} />
+      {step === 0 && (vehicle ? (
+        <section className="panel">
+          <PickedVehicle vehicle={vehicle} owner={owner} onChange={() => set({ vehicleId: null })} />
+          {other && <p className="note">This vehicle already has a booking for {when(other.bookedFor, true)}. <a href={'#/job/' + other.id}>Open that booking</a></p>}
+        </section>
+      ) : <VehicleFind db={db} f={f} set={set} />)}
+      {step === 1 && (
+        <section className="panel">
+          <ServicePicker label="Services" work={work} value={f.refs} onChange={refs => set({ refs })} />
+          <p className="estimate">Total <strong>{money(picked.reduce((s, w) => s + w.price, 0))}</strong></p>
+        </section>
+      )}
+      {step === 2 && <section className="panel"><SlotPicker value={f.slot} onChange={slot => set({ slot })} /></section>}
+      <div className="action-bar">
+        {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}>Back</button>}
+        {why[step] && <p className="why">{why[step]}</p>}
+        {step < 2
+          ? <button className="btn primary big" disabled={!!why[step]} onClick={() => { setStep(step + 1); scrollTo(0, 0); }}>Next</button>
+          : <button className="btn primary big" disabled={saving || why.some(Boolean)} onClick={finish}>{saving ? 'Booking…' : 'Book the visit'}</button>}
+      </div>
+    </div>
+  );
+}
+
+// value = { date, time } once both are picked, else null.
+function SlotPicker({ value, onChange }) {
+  const [date, setDate] = useState(value?.date || today());
+  const [open, setOpen] = useState(null);
+  const [error, setError] = useState('');
+  const month = date.slice(0, 7);
+  useEffect(() => {
+    let live = true;
+    setOpen(null);
+    setError('');
+    if (month) api('/availability?month=' + month).then(a => live && setOpen(a), e => live && setError(e.message));
+    return () => { live = false; };
+  }, [month]);
+  const closed = dateError(date) || open?.blocked.find(b => b.date === date)?.reason;
+  const free = closed || !open ? [] : SLOTS.filter(s => !open.taken[date]?.includes(s) && !slotStarted(date, s));
+  return (
+    <>
+      <label className="field"><span>Day</span>
+        <input type="date" value={date} min={today()} max={lastBookingDay()} onChange={e => { setDate(e.target.value); onChange(null); }} />
+      </label>
+      <h3>Time</h3>
+      {error ? <p className="error" role="alert">{error}</p>
+        : closed ? <p className="muted">{closed}</p>
+        : !open ? <p className="muted" role="status">Checking which times are free…</p>
+        : free.length ? <Chips label="Time" options={free} value={value?.time} onChange={time => onChange(time && { date, time })} />
+        : <p className="muted">No free times left on this day. Pick another day.</p>}
+    </>
+  );
+}
+
+// Move or cancel, until the vehicle is checked in.
+function BookingActions({ job }) {
+  const [sheet, setSheet] = useState(null);
+  const [slot, setSlot] = useState(null);
+  const [saving, setSaving] = useState(false);
+  async function send(path, body, message, method) {
+    setSaving(true);
+    try {
+      const res = await api(`/bookings/${job.id}/${path}`, body, method);
+      toast(message || res.message);
+      go('');
+    } catch (e) { toast(e.message, true); setSaving(false); }
+    refresh();
+  }
+  const open = name => { setSlot(null); setSheet(name); };
+  return (
+    <div className="head-actions">
+      <button className="btn" onClick={() => open('move')}>Move</button>
+      <button className="btn" onClick={() => open('cancel')}>Cancel booking</button>
+      {sheet === 'move' && (
+        <Sheet title="Move this booking" onClose={() => setSheet(null)}>
+          <p className="muted">Now booked for {when(job.bookedFor, true)}.</p>
+          <SlotPicker value={slot} onChange={setSlot} />
+          <div className="sheet-foot">
+            <button className="btn primary" disabled={!slot || saving} onClick={() => send('reschedule', { ...slot, previousDate: job.date, previousTime: job.time }, 'Booking moved.', 'PATCH')}>Move booking</button>
+          </div>
+        </Sheet>
+      )}
+      {sheet === 'cancel' && (
+        <Sheet title="Cancel this booking?" onClose={() => setSheet(null)}>
+          <p>The time becomes free for someone else, and the customer gets an email if we have their address.</p>
+          {job.paid && <p className="note">This booking is marked as paid. Give the customer their money back first.</p>}
+          <div className="sheet-foot">
+            {slotStarted(job.date, job.time) && <button className="btn" disabled={saving} onClick={() => send('cancel', { noShow: true })}>Customer didn’t come</button>}
+            <button className="btn danger" disabled={saving} onClick={() => send('cancel', {})}>Cancel booking</button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function VehicleFind({ db, f, set }) {
+  const knownCustomer = knownCustomerOf(db, f);
   const bare = s => s.toLowerCase().replace(/[\s-]/g, '');
   const q = f.query.trim();
   const found = q.length < 2 ? [] : db.vehicles.filter(v => {
@@ -397,7 +559,7 @@ function AdminJob({ id, user }) {
       <Track stage={job.stage} />
       <div className="job-grid">
         <div className="col">
-          {job.stage === 'booked' && <Panel title={`Booked for ${when(job.bookedFor, true)}`}><p>Check the vehicle in when {c.name.split(' ')[0]} arrives.</p><button className="btn primary" onClick={() => go('checkin/' + job.id)}>Check in</button></Panel>}
+          {job.stage === 'booked' && <Panel title={`Booked for ${when(job.bookedFor, true)}`}><p>Check the vehicle in when {c.name.split(' ')[0]} arrives.</p><div className="row"><button className="btn primary" onClick={() => go('checkin/' + job.id)}>Check in</button><BookingActions job={job} /></div></Panel>}
           {job.stage === 'inspection' && <Panel quiet title="Being inspected"><p>{firstNames(team) || 'Nobody yet'} is checking the vehicle. Any recommended work comes back here for the customer to approve.</p></Panel>}
           {job.stage === 'approval' && <Approval {...props} />}
           {job.stage === 'work' && <WorkStatus job={job} team={team} />}

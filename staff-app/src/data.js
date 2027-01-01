@@ -1,5 +1,6 @@
 // The rules and the service catalogue live in the server, so the app and the API can't disagree.
 export * from '../../server/workshop-rules.js';
+export { SLOTS, dateError, lastBookingDay, slotStarted, today } from '../../server/logic.js';
 export { servicesFor, vehicleTypes, fuels, maxYear, plateHelp, normalizePlate as validPlate } from '../../server/catalogue.js';
 
 export const MAKES = {

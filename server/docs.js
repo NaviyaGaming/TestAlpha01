@@ -2,7 +2,7 @@ import { presentBooking } from './booking-items.js';
 // Invoice PDF.
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
-import { money } from './logic.js';
+import { money, realEmail } from './logic.js';
 
 const LOGO = fileURLToPath(new URL('./logo.png', import.meta.url));
 const BLUE = '#0052CC', MUTED = '#64748B', DARK = '#0F172A';
@@ -16,7 +16,10 @@ export function invoicePdf(b, customer, biz = {}) {
 
     // Header
     try { doc.image(LOGO, 50, 45, { height: 45 }); } catch { /* logo optional */ }
-    doc.fillColor(BLUE).font('Helvetica-Bold').fontSize(24).text('TorquePoint', 105, 55);
+    const name = biz.name || 'TorquePoint';
+    doc.fillColor(BLUE).font('Helvetica-Bold').fontSize(24);
+    for (let size = 24; size > 12 && doc.widthOfString(name) > 235;) doc.fontSize(--size); // one line beside the invoice number
+    doc.text(name, 105, 68 - doc.currentLineHeight() / 2, { width: 240, height: 45, ellipsis: true });
     doc.fillColor(MUTED).font('Helvetica').fontSize(10)
       .text(`Invoice #INV-${b.id}`, 350, 50, { align: 'right' })
       .text(`Date: ${fmtDate(b.created_at)}`, { align: 'right' })
@@ -26,7 +29,8 @@ export function invoicePdf(b, customer, biz = {}) {
     // Bill to + appointment
     doc.fillColor(MUTED).fontSize(9).text('BILL TO', 50, 125).text('APPOINTMENT', 350, 125);
     doc.fillColor(DARK).fontSize(11).font('Helvetica-Bold').text(customer.name || 'Customer', 50, 140);
-    doc.font('Helvetica').text(customer.email).text(customer.phone || '');
+    doc.font('Helvetica');
+    for (const line of [realEmail(customer.email), customer.phone].filter(Boolean)) doc.text(line);
     doc.text(fmtDate(b.booking_date + 'T00:00:00'), 350, 140).text(b.booking_time, 350);
 
     doc.font('Helvetica').fontSize(10).text('Vehicle: ' + b.vehicle_details, 50, 200, { width: 495 });

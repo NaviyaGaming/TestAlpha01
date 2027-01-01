@@ -2,6 +2,8 @@
   "name": "torquepoint",
   "private": true,
   "scripts": {
+    "demo": "node start.mjs --demo",
+    "start": "node start.mjs",
     "install:all": "npm --prefix server install && npm --prefix client-app install && npm --prefix admin-app install && npm --prefix staff-app install",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client-app run dev",

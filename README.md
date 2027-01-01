@@ -1,6 +1,8 @@
 # TorquePoint — Vehicle Service Center Management System
 
-Two React (Vite) apps + one Node (Express) API + Supabase (Postgres + Auth).
+Three React (Vite) apps + one Node (Express) API + Supabase (Postgres + Auth).
+
+**New here? Start with [QUICKSTART.md](QUICKSTART.md).** `npm run demo` opens all three apps on made-up data, with nothing to set up.
 
 - **Customers (client-app):** register/login with email or Google, pick vehicle + service, book a date & time slot, track status, download PDF invoices, cancel, rate completed jobs, live chat.
 - **Mechanics (admin-app):** see assigned jobs, update status.
@@ -13,11 +15,14 @@ There is **no online payment**. A booking is confirmed when the customer picks a
 ```
 client-app/  Customer site (React + Vite, port 5173): home, register/login (email or Google), booking, history, invoices, chat.
 admin-app/   Staff site (React + Vite, port 5174): admin dashboard + mechanic portal. Staff log in here; customers are refused.
+staff-app/   Workshop board for the front desk and mechanics (React + Vite, port 5175). See "New staff app" below.
+ui/          Components, colours and motion shared by client-app, admin-app and staff-app. Change a button or popup here and all three change.
 server/      Shared Express API (port 4100). Uses the Supabase secret key. PDF invoices (pdfkit), email (nodemailer).
+start.mjs    Starts the API and all three apps together (`npm start`, `npm run demo`).
 supabase/    schema.sql (tables, auth trigger, RLS, seed) + migrations/.
 ```
 
-The two frontends are independent projects (own package.json, .env, build, deploy) that share the API and database.
+The frontends are separate projects (own package.json, .env, build, deploy) that share the API and database. Build each one from the full repository, because they all import `ui/`.
 
 ## Setup
 
@@ -28,13 +33,13 @@ The two frontends are independent projects (own package.json, .env, build, deplo
 2. **Env files** (copy each `.env.example` to `.env`)
    - `server/.env`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (secret!), SMTP settings.
    - `client-app/.env`, `admin-app/.env` and `staff-app/.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key).
-3. **Install & run** (Node 22.13+ (24 recommended)), each in its own terminal:
+3. **Install & run** (Node 22.13+ (24 recommended)): `npm start` checks the env files, installs what is missing and starts everything in one terminal. To run the parts separately, each in its own terminal:
    ```
    npm run install:all
    npm run dev:server     # API    http://localhost:4100
    npm run dev:client     # customers http://localhost:5173
-   npm run dev:admin      # staff     http://localhost:5174
-   npm run dev:staff      # new staff app http://localhost:5175
+   npm run dev:admin      # admin     http://localhost:5174
+   npm run dev:staff      # staff     http://localhost:5175
    ```
 4. **Make yourself admin**: register on the customer site, then in SQL Editor:
    ```sql
@@ -57,7 +62,7 @@ Run the API with `npm --prefix server start`. In `server/.env` set `APP_URL` (cu
 
 ## Tests
 
-`npm test` — business rules, plus the booking endpoints running against a small in-memory stand-in for Supabase (`server/fake-supabase.js`). It never touches the real database.
+`npm test` — business rules, plus the booking endpoints running against a small in-memory stand-in for Supabase (`server/fake-supabase.js`), and the vehicle expert system (`server/vehicle-expert.test.js`). It never touches the real database.
 
 ## Booking statuses
 
@@ -118,10 +123,21 @@ The workshop rules live in `server/workshop-rules.js` and are shared by the API 
 
 - **Two roles, email and password, no Google.** The admin adds each mechanic on **Mechanics**: name, email, phone, password and skills. Mechanics get a phone-sized screen showing only their own vehicles.
 - **One flow from drop-off to handover:** Booked → Inspection → Approval → In work → Quality check → Ready → Delivered. Each job card shows the next step as a single button.
-- **Little typing.** Check-in takes 4 steps: find the plate, choose Service or Repair, record the condition (odometer, fuel, belongings, damage map), then pick a mechanic. The best skill match is pre-selected. Mechanics rate each inspection point Good, Soon or Urgent, and a flagged point offers its repair in one tap.
+- **Little typing.** Check-in takes 4 steps: find the plate, choose Service or Repair, record the condition (odometer, fuel, belongings, damage and faults), then pick a mechanic. Damage is marked on drawings grouped as Outside, Power, Underneath and Inside, and the drawings are the ones that vehicle needs (see [Vehicle expert system](#vehicle-expert-system)). The best skill match is pre-selected. Mechanics rate each inspection point Good, Soon or Urgent (the points also follow the vehicle), and a flagged point offers its repair in one tap.
 - **Prices come from the service list** in Supabase (edit it under Services in the admin app). A booked service keeps the price the customer was quoted, and stock parts issued in the admin app are added to the bill.
 - **One job per mechanic at a time.** The database enforces this, so a busy mechanic can't be picked. They are free again once the job is Ready.
 - Screens refresh every 10 seconds. Use a private window to be the admin and a mechanic side by side.
+
+## Vehicle expert system
+
+It is a set of plain if-then rules, not AI, so every answer comes with its reason and runs offline. All of it is in `server/vehicle-expert.js`, shared by the API and the staff app.
+
+- **What the vehicle has** (`PROFILE`): from the make, model, year, type and fuel it works out the engine (inline 3 to V12, flat, rotary or electric motor), which wheels are driven, the gearbox position, suspension, brakes, frame and seat rows. These are the usual fit for that model. Staff can correct the engine and driven wheels at check-in, and the correction is remembered for that vehicle's next visit.
+- **What to draw:** `server/vehicle-drawings.js` draws each section as SVG from those facts, and `server/vehicle-parts.js` picks the sections and what can be wrong with each part.
+- **What to inspect** (`CHECKS`): a diesel gets glow plugs, an electric car gets its battery and charging port and no engine oil, and so on.
+- **What is probably wrong** (`FAULTS`): the customer's complaint, the marked parts and the inspection results each add weight to a fault. The result says why, how to confirm it and which service fixes it. The mechanic decides.
+
+To teach it something, add a line to one of those lists and run `npm --prefix server test`. The weights and the model lists were written from general workshop knowledge, so have an experienced mechanic review them.
 
 ## Customer email
 

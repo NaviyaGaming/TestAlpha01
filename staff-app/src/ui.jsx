@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, CircleCheck, TriangleAlert, X, LogOut, ChevronLeft, Phone, KeyRound } from 'lucide-react';
-import { STAGES, FUEL, money, total, rankMechanics } from './data';
+import { useState, useSyncExternalStore } from 'react';
+import { Check, ChevronLeft, Phone, KeyRound } from 'lucide-react';
+import { DRIVES, STAGES, FUEL, engineText, money, total, rankMechanics } from './data';
 import { signOut } from './store';
+import { PartMap, profileOf } from './parts';
+import { glide, Avatar, Chips, Plate, SearchBox, TopBar, Track } from '../../ui/ui.jsx';
+
+// Shared with the other apps. What follows is only for the workshop.
+export * from '../../ui/ui.jsx';
 
 // ---------- lookups ----------
 export const vehicleOf = (db, j) => db.vehicles.find(v => v.id === j.vehicleId);
@@ -11,11 +16,16 @@ export const firstNames = team => team.map(m => m.name.split(' ')[0]).join(' and
 export const carName = v => `${v.make} ${v.model}${v.year ? ' ' + v.year : ''}`;
 
 // ---------- routing: #/job/1042 -> ['job', '1042'] ----------
-const onHash = f => (addEventListener('hashchange', f), () => removeEventListener('hashchange', f));
+let toTop = false;
+function onHash(f) {
+  const turn = () => glide(() => { f(); if (toTop) scrollTo(0, 0); toTop = false; });
+  addEventListener('hashchange', turn);
+  return () => removeEventListener('hashchange', turn);
+}
 export function useRoute() {
   return useSyncExternalStore(onHash, () => location.hash).replace(/^#\/?/, '').split('/');
 }
-export const go = path => { location.hash = '/' + path; scrollTo(0, 0); };
+export const go = path => { toTop = true; location.hash = '/' + path; };
 
 // ---------- time ----------
 export const dayLabel = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -36,26 +46,15 @@ export function when(ts, mid) {
 }
 
 // ---------- frame ----------
-export function TopBar({ user, children }) {
-  return (
-    <header className="topbar">
-      <a className="brand" href="#/"><img src="/logo-mark.png" alt="" />TorquePoint</a>
-      {children}
-      <div className="who">
-        <Avatar name={user.name} />
-        <span className="who-name">{user.name}<small>{{ admin: 'Admin', staff: 'Front desk', mechanic: 'Mechanic' }[user.role]}</small></span>
-        <button className="icon-btn" onClick={() => signOut()} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button>
-      </div>
-    </header>
-  );
-}
+const ROLES = { admin: 'Admin', staff: 'Front desk', mechanic: 'Mechanic' };
+export const WorkshopBar = ({ user, ...nav }) => <TopBar user={user} role={ROLES[user.role]} link={path => ({ href: '#/' + path })} onSignOut={() => signOut()} {...nav} />;
 
 export function JobHead({ job, v, c, back = '', showPhone = true }) {
   return (
     <header className="job-head">
       <a className="back" href={'#/' + back}><ChevronLeft size={18} aria-hidden />Back</a>
       <div className="job-head-main">
-        <Plate no={v.plate} big />
+        <Plate no={v.plate} big id={job.id} />
         <div>
           <h1>{carName(v)}</h1>
           <p className="sub">
@@ -64,63 +63,11 @@ export function JobHead({ job, v, c, back = '', showPhone = true }) {
           </p>
         </div>
         <p className="job-head-tags">
-          <span className="pill">{job.type === 'repair' ? 'Repair' : 'Service'}</span>
+          {job.type === 'repair' ? 'Repair' : 'Service'}, job {job.id}
           {job.tag && <span className="tag" title="Key tag"><KeyRound size={14} aria-hidden />{job.tag}</span>}
-          <span className="muted small">Job {job.id}</span>
         </p>
       </div>
     </header>
-  );
-}
-
-// A whole-row tick box: easy to hit with a thumb or a gloved finger.
-export function CheckRow({ on, onClick, children }) {
-  return (
-    <button type="button" className={'check-row' + (on ? ' on' : '')} aria-pressed={on} onClick={onClick}>
-      <span className="box" aria-hidden>{on && <Check size={18} />}</span>
-      <span>{children}</span>
-    </button>
-  );
-}
-
-// ---------- small pieces ----------
-export const Plate = ({ no, big }) => <span className={'plate' + (big ? ' big' : '') + (no ? '' : ' none')}>{no || 'No plate'}</span>;
-
-const TONES = ['#DCE4F5', '#DDEBDD', '#F2E3CF', '#E7DFF1', '#D8ECEE'];
-export function Avatar({ name }) {
-  const tone = TONES[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % TONES.length];
-  return <span className="avatar" style={{ background: tone }} title={name}>{name.split(/\s+/).map(p => p[0]).slice(0, 2).join('')}</span>;
-}
-
-// Tap-to-pick buttons. Strings or { value, label, hint }. multi = array value, else single (tap again to clear).
-export function Chips({ options, value, onChange, multi, label }) {
-  return (
-    <div className="chips" role="group" aria-label={label}>
-      {options.map(o => {
-        const opt = typeof o === 'string' ? { value: o, label: o } : o;
-        const on = multi ? value.includes(opt.value) : value === opt.value;
-        const next = multi ? (on ? value.filter(v => v !== opt.value) : [...value, opt.value]) : on ? null : opt.value;
-        return (
-          <button type="button" key={opt.value} className={'chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => onChange(next)}>
-            {on && multi && <Check size={16} aria-hidden />}
-            {opt.label}
-            {opt.hint && <small>{opt.hint}</small>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// Segmented choice, used for inspection ratings (Good / Soon / Urgent).
-export function Seg({ options, value, onChange, label }) {
-  return (
-    <div className="seg" role="radiogroup" aria-label={label}>
-      {options.map(o => (
-        <button type="button" key={o.value} role="radio" aria-checked={value === o.value}
-          className={`seg-btn ${o.value}${value === o.value ? ' on' : ''}`} onClick={() => onChange(o.value)}>{o.label}</button>
-      ))}
-    </div>
   );
 }
 
@@ -134,7 +81,7 @@ export function ServicePicker({ work, value, onChange, label }) {
   const names = Object.keys(groups).sort((a, b) => (b === 'Booked') - (a === 'Booked') || a.localeCompare(b));
   return (
     <div className="services">
-      <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a service" aria-label="Find a service" />
+      <SearchBox wide value={q} onChange={setQ} placeholder="Find a service" />
       {names.map(name => {
         const picked = groups[name].filter(w => value.includes(w.id)).length;
         return (
@@ -149,56 +96,7 @@ export function ServicePicker({ work, value, onChange, label }) {
   );
 }
 
-export function Track({ stage }) {
-  const at = STAGES.findIndex(s => s.key === stage);
-  return (
-    <ol className="track" aria-label="Job progress">
-      {STAGES.map((s, i) => (
-        <li key={s.key} className={i < at ? 'past' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}>
-          <span className="dot">{i < at ? <Check size={14} aria-hidden /> : i + 1}</span>
-          <span className="track-label">{s.label}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-export function Sheet({ title, onClose, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!ref.current.open) ref.current.showModal();
-    ref.current.querySelector('input, textarea')?.focus(); // autoFocus can't work while the dialog is still closed
-  }, []);
-  return (
-    <dialog ref={ref} className="sheet" onClose={onClose} onClick={e => e.target === ref.current && ref.current.close()}>
-      <div className="sheet-inner">
-        <header className="sheet-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={() => ref.current.close()}><X /></button>
-        </header>
-        {children}
-      </div>
-    </dialog>
-  );
-}
-
-let pushToast = () => {};
-export const toast = (msg, bad) => pushToast(msg, bad);
-export function Toasts() {
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    pushToast = (msg, bad) => {
-      const id = Symbol();
-      setList(l => [...l, { id, msg, bad }]);
-      setTimeout(() => setList(l => l.filter(t => t.id !== id)), bad ? 7000 : 3500);
-    };
-  }, []);
-  return (
-    <div className="toasts" role="status" aria-live="polite">
-      {list.map((t, i) => <div key={i} className={'toast' + (t.bad ? ' bad' : '')}>{t.bad ? <TriangleAlert size={18} aria-hidden /> : <CircleCheck size={18} aria-hidden />}{t.msg}</div>)}
-    </div>
-  );
-}
+export const StageTrack = ({ stage }) => <Track steps={STAGES.map(s => s.label)} at={STAGES.findIndex(s => s.key === stage)} label="Job progress" />;
 
 // ---------- vehicle condition ----------
 export function FuelGauge({ value, onChange }) {
@@ -209,49 +107,6 @@ export function FuelGauge({ value, onChange }) {
           className={'fuel-seg' + (value != null && i <= value ? ' filled' : '')} onClick={() => onChange(i)}>{f}</button>
       ))}
     </div>
-  );
-}
-
-// Car seen from above, front at the top. Tap a panel: once = scratch, twice = dent, three times = clear.
-const ZONES = [
-  ['Front bumper', 55, 14, 110, 26], ['Bonnet', 45, 44, 130, 76],
-  ['Left front door', 39, 124, 34, 62], ['Left rear door', 39, 190, 34, 62], ['Roof', 77, 124, 66, 128],
-  ['Right front door', 147, 124, 34, 62], ['Right rear door', 147, 190, 34, 62],
-  ['Boot', 45, 256, 130, 76], ['Rear bumper', 55, 336, 110, 28],
-  ['Left front wheel', 11, 62, 22, 48], ['Right front wheel', 187, 62, 22, 48],
-  ['Left rear wheel', 11, 272, 22, 48], ['Right rear wheel', 187, 272, 22, 48],
-];
-const MARKS = [undefined, 'scratch', 'dent'];
-export function DamageMap({ value, onChange }) {
-  const cycle = zone => {
-    const next = { ...value }, mark = MARKS[(MARKS.indexOf(value[zone]) + 1) % MARKS.length];
-    if (mark) next[zone] = mark; else delete next[zone];
-    onChange(next);
-  };
-  const marked = Object.entries(value);
-  return (
-    <figure className="damage">
-      <svg viewBox="0 -18 220 398" role="group" aria-label="Car seen from above, front at the top">
-        <text x="110" y="-5" textAnchor="middle" className="damage-front">Front</text>
-        <rect className="car-body" x="33" y="8" width="154" height="364" rx="50" />
-        {ZONES.map(([zone, x, y, w, h]) => (
-          <rect key={zone} x={x} y={y} width={w} height={h} rx="8" className={'zone ' + (value[zone] || '')}
-            {...(onChange && {
-              role: 'button', tabIndex: 0, 'aria-label': `${zone}: ${value[zone] || 'no damage'}`,
-              onClick: () => cycle(zone),
-              onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycle(zone); } },
-            })}>
-            <title>{zone}</title>
-          </rect>
-        ))}
-      </svg>
-      <figcaption>
-        {onChange && <p className="muted small">Tap a panel once for a scratch, twice for a dent, again to clear.</p>}
-        {marked.length ? (
-          <ul className="marks">{marked.map(([z, m]) => <li key={z}><span className={'mark ' + m} />{z}: {m}</li>)}</ul>
-        ) : <p className="muted small">No damage marked.</p>}
-      </figcaption>
-    </figure>
   );
 }
 
@@ -279,12 +134,12 @@ export function Lines({ job }) {
   );
 }
 
-export function CheckInRecord({ job }) {
-  const c = job.checkIn;
+export function CheckInRecord({ job, vehicle }) {
+  const c = job.checkIn, profile = profileOf(job, vehicle);
   return (
     <section className="panel">
       <h3>Check-in</h3>
-      {job.concerns.length > 0 && <p><span className="muted">Customer says: </span>{job.concerns.join(', ')}</p>}
+      {job.concerns.length > 0 && <p><span className="muted">Reported: </span>{job.concerns.join(', ')}</p>}
       {job.note && <blockquote className="quote">{job.note}</blockquote>}
       {c ? (
         <>
@@ -293,8 +148,10 @@ export function CheckInRecord({ job }) {
             <div><dt>Fuel</dt><dd>{FUEL[c.fuel]}</dd></div>
             {job.promise && <div><dt>Promised</dt><dd>{when(job.promise)}</dd></div>}
           </dl>
-          {Object.keys(c.damage).length > 0 ? <DamageMap value={c.damage} /> : <p className="muted">No damage marked.</p>}
+          <p><span className="muted">Engine: </span>{engineText(profile)}. {DRIVES[profile.drive]}.</p>
           {c.belongings.length > 0 && <p><span className="muted">Left in the car: </span>{c.belongings.join(', ')}</p>}
+          <h3>Condition at drop-off</h3>
+          <PartMap profile={profile} value={c.damage} />
         </>
       ) : <p className="muted">Not checked in yet.</p>}
     </section>

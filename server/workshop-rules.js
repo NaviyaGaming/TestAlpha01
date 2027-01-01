@@ -1,5 +1,7 @@
 // Workshop rules shared by the API (workshop.js) and the staff app, so both always agree on the next step.
 // Pure: no I/O and no secrets, because the browser loads this file too.
+import { checksFor, classify } from './vehicle-expert.js';
+import { cleanMarks } from './vehicle-parts.js';
 
 export class RuleError extends Error {}
 const need = (ok, message) => { if (!ok) throw new RuleError(message); };
@@ -46,23 +48,6 @@ export const CONCERNS = [
   { name: 'Electrical fault', skill: 'Electrical' },
 ];
 
-// Inspection points. `fix` names the services offered with one tap when a point needs attention.
-export const CHECKS = [
-  { name: 'Engine oil', fix: ['Oil & Filter Change', 'Oil Change'] },
-  { name: 'Coolant', fix: ['Radiator Flush'] },
-  { name: 'Brake fluid', fix: ['Brake Fluid Change'] },
-  { name: 'Battery', fix: ['Battery & Electrical Check'] },
-  { name: 'Front brakes', fix: ['Brake Inspection & Service', 'Brake Service'] },
-  { name: 'Rear brakes', fix: ['Brake Inspection & Service', 'Brake Service'] },
-  { name: 'Tyres', fix: ['Tire Replacement (Set of 4)'] },
-  { name: 'Suspension', fix: ['Suspension Check'] },
-  { name: 'Lights', fix: ['Lighting & Signal Check'] },
-  { name: 'Wipers', fix: ['Wiper & Washer Service'] },
-  { name: 'Air filter', fix: ['Engine Air Filter Service'] },
-  { name: 'AC cooling', fix: ['AC Service'] },
-  { name: 'Drive belt', fix: ['Drive Belt Inspection'] },
-  { name: 'Leaks underneath', fix: ['Engine Oil Leak Check'] },
-];
 export const RATINGS = [{ value: 'ok', label: 'Good' }, { value: 'soon', label: 'Soon' }, { value: 'now', label: 'Urgent' }];
 
 export const QC_CHECKS = ['Road test done', 'No warning lights', 'Fluids topped up', 'Wheel nuts tightened', 'Inside clean, seat covers off', 'Old parts bagged for the customer'];
@@ -143,22 +128,23 @@ export function checkIn(job, body, ctx) {
   need(tasks.length || (body.type === 'repair' && concerns.length), body.type === 'service' ? 'Pick at least one service.' : 'Pick what the customer reports.');
   need(Number.isSafeInteger(body.odo) && body.odo >= (ctx.lastOdo || 0) && body.odo < 1e7, 'Check the odometer reading. It can’t be lower than last time.');
   need(FUEL[body.fuel], 'Tap the fuel level.');
-  const damage = Object.fromEntries(Object.entries(body.damage || {}).slice(0, 20).filter(([zone, mark]) => zone.length < 30 && ['scratch', 'dent'].includes(mark)));
   checkTeam(job, body.mechanicIds, ctx.users);
+  const { profile } = classify(ctx.vehicle, body.set); // kept with the job, so its inspection and drawings never change later
   Object.assign(job, {
     type: body.type, tag: ctx.tag, concerns, tasks, note: String(body.note ?? '').trim().slice(0, 1000), mechanicIds: body.mechanicIds,
     promise: Number.isSafeInteger(body.promise) ? body.promise : null, odo: body.odo,
-    checkIn: { odo: body.odo, fuel: body.fuel, damage, belongings: known(body.belongings, BELONGINGS), at: ctx.now },
+    checkIn: { odo: body.odo, fuel: body.fuel, profile, damage: cleanMarks(body.damage, profile), belongings: known(body.belongings, BELONGINGS), at: ctx.now },
   });
   move(job, 'inspection', ctx, `Checked in, key tag ${ctx.tag}`);
 }
 
 // Every other change to a job. ctx = { by, now, work, users }.
 const names = tasks => tasks.map(t => t.name).join(', ');
+export const pointsOf = job => checksFor(job.checkIn?.profile); // the inspection points for this vehicle
 const ACTIONS = {
   rate: { by: 'mechanic', at: ['inspection'], run(job, { checks }) {
     for (const [name, rating] of Object.entries(checks || {})) {
-      need(CHECKS.some(c => c.name === name) && RATINGS.some(r => r.value === rating), 'Unknown inspection point.');
+      need(pointsOf(job).some(c => c.name === name) && RATINGS.some(r => r.value === rating), 'Unknown inspection point.');
       job.inspection[name] = rating;
     }
   } },
@@ -169,7 +155,7 @@ const ACTIONS = {
     job.tasks.push(lineFor(work.find(w => w.id === ref) || need(false, 'That service is no longer offered.'), 'proposed'));
   } },
   inspected: { by: 'mechanic', at: ['inspection'], run(job, _, ctx) {
-    need(CHECKS.every(c => job.inspection[c.name]), 'Rate every inspection point first.');
+    need(pointsOf(job).every(c => job.inspection[c.name]), 'Rate every inspection point first.');
     const proposed = job.tasks.filter(t => t.state === 'proposed');
     move(job, nextStage(job), ctx, proposed.length ? `Inspection done, ${proposed.length} recommended: ${names(proposed)}` : 'Inspection done, nothing extra found');
   } },

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { money } from '../lib';
+import { Field, Loading, SearchBox, glide } from '../../../ui/ui.jsx';
 
-// Parts tab of the job popup (JobSheet). onChange(bill) reports the new totals after every add or return.
+// Parts tab of the job sheet. onChange(bill) reports the new totals after every add or return.
 export function JobParts({ job, onChange }) {
   const [bill, setBill] = useState(job);
   const [stock, setStock] = useState([]);
@@ -38,7 +39,7 @@ export function JobParts({ job, onChange }) {
   const change = valid ? +amount * (returning ? -Math.round(choice.line.unitPrice * 100) : choice.part.price) : 0;
 
   function choose(part, line) {
-    setChoice({ part, line }); setAmount('1'); setError(''); setNotice('');
+    glide(() => { setChoice({ part, line }); setAmount('1'); setError(''); setNotice(''); });
   }
   async function submit(e) {
     e.preventDefault();
@@ -56,48 +57,49 @@ export function JobParts({ job, onChange }) {
     await refresh();
   }
 
-  return <div className="job-parts">
-    <div className="bill-totals">
-      <div>Services<strong>{money(bill.serviceTotal)}</strong></div>
-      <div>Spare parts<strong>{money(bill.partsTotal)}</strong></div>
-      <div>Invoice total<strong>{money(bill.price)}</strong></div>
-    </div>
-    {error && <p role="alert" className="danger">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {busy ? <p>Updating...</p> : choice ? <form className="stack" onSubmit={submit}>
-      <h3>{returning ? 'Return to stock' : 'Add to invoice'} · {choice.line?.name || choice.part.name}</h3>
-      <p>{max} {returning ? 'on invoice' : 'in stock'} · {money(choice.line?.unitPrice ?? choice.part.price / 100)} each</p>
-      <label>Quantity<input required type="number" min="1" max={max} value={amount} onChange={e => setAmount(e.target.value)} /></label>
-      {valid && <div className="row between"><span>{returning ? 'Credit' : 'Charge'} · {money(Math.abs(change) / 100)}</span>
-        <strong>New total · {money((Math.round(bill.price * 100) + change) / 100)}</strong></div>}
-      <div className="row between">
-        <button type="button" className="btn btn-outline" onClick={() => setChoice(null)}>Back</button>
-        <button className="btn" disabled={!valid}>{returning ? 'Confirm return' : 'Add to job'}</button>
+  return <div className="stack">
+    <dl className="facts">
+      <div><dt>Services</dt><dd>{money(bill.serviceTotal)}</dd></div>
+      <div><dt>Spare parts</dt><dd>{money(bill.partsTotal)}</dd></div>
+      <div><dt>Invoice total</dt><dd>{money(bill.price)}</dd></div>
+    </dl>
+    {error && <p role="alert" className="error">{error}</p>}
+    {notice && <p role="status" className="note">{notice}</p>}
+    {busy ? <Loading>Updating…</Loading> : choice ? <form className="stack" onSubmit={submit}>
+      <h3>{returning ? 'Return' : 'Add'} {choice.line?.name || choice.part.name}</h3>
+      <Field label="Quantity" hint={`${max} ${returning ? 'on this invoice' : 'in stock'}, ${money(choice.line?.unitPrice ?? choice.part.price / 100)} each`}>
+        <input required autoFocus type="number" min="1" max={max} value={amount} onChange={e => setAmount(e.target.value)} />
+      </Field>
+      {valid && <p className="line-total"><span>{returning ? 'Takes off' : 'Adds'} {money(Math.abs(change) / 100)}</span>
+        <strong>New total {money((Math.round(bill.price * 100) + change) / 100)}</strong></p>}
+      <div className="row">
+        <button className="btn primary" disabled={!valid}>{returning ? 'Return to stock' : 'Add to job'}</button>
+        <button type="button" className="btn" onClick={() => glide(() => setChoice(null))}>Back</button>
       </div>
     </form> : <>
       {bill.parts.length > 0 && <section>
         <h3>On this invoice</h3>
-        <div className="part-options">
+        <ul className="lines">
           {bill.parts.map(line => {
             const part = stock.find(p => p.id === line.part);
-            return <div className="part-option" key={line.issue}>
-              <div><strong>{line.name}</strong><p className="muted small">{line.sku} · {line.quantity} × {money(line.unitPrice)}</p></div>
-              <span>{money(line.amount)}</span>
-              {!locked && part && <button className="btn-sm" onClick={() => choose(part, line)}>Return</button>}
-            </div>;
+            return <li className="line" key={line.issue}>
+              <span className="grow"><strong>{line.name}</strong><span className="muted small line-sub">{line.sku}, {line.quantity} × {money(line.unitPrice)}</span></span>
+              <span className="num">{money(line.amount)}</span>
+              {!locked && part && <button className="btn small" onClick={() => choose(part, line)}>Return</button>}
+            </li>;
           })}
-        </div>
+        </ul>
       </section>}
       {!locked && bill.status !== 'Completed' && <section>
-        <label>Find a spare part<input type="search" placeholder="Search by name, SKU or category" value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <div className="part-options">
-          {matches.map(p => <div className="part-option" key={p.id}>
-            <div><strong>{p.name}</strong><p className="muted small">{p.sku} · {p.stock ? p.stock + ' in stock' : 'Out of stock'}</p></div>
-            <span>{money(p.price / 100)}</span>
-            <button className="btn-sm" disabled={!p.stock} onClick={() => choose(p)}>Add</button>
-          </div>)}
-          {!matches.length && <p className="muted">No matching parts.</p>}
-        </div>
+        <SearchBox wide label="Find a spare part" placeholder="Part name, SKU or category" value={query} onChange={setQuery} />
+        <ul className="lines scroll">
+          {matches.map(p => <li className="line" key={p.id}>
+            <span className="grow"><strong>{p.name}</strong><span className="muted small line-sub">{p.sku}, {p.stock ? p.stock + ' in stock' : 'out of stock'}</span></span>
+            <span className="num">{money(p.price / 100)}</span>
+            <button className="btn small" disabled={!p.stock} onClick={() => choose(p)}>Add</button>
+          </li>)}
+          {!matches.length && <li className="muted line">No matching parts.</li>}
+        </ul>
       </section>}
     </>}
   </div>;

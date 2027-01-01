@@ -162,7 +162,7 @@ export function mountWorkshop(app, { db, must, fail, auth, role, getBooking, upd
       const open = must(await db.from('bookings').select('id, vehicle_id, workshop').in('status', OPEN));
       const inShop = vehicle && open.find(o => o.vehicle_id === vehicle.id);
       if (inShop) fail(409, `This vehicle is already in the workshop as job ${inShop.id}.`);
-      Object.assign(ctx, { tag: freeTag(open.map(o => o.workshop.tag)), lastOdo: vehicle?.mileage });
+      Object.assign(ctx, { tag: freeTag(open.map(o => o.workshop.tag)), lastOdo: vehicle?.mileage, vehicle: vehicle || parseVehicle(booking.vehicle_details) });
 
       const job = booking ? jobFrom(booking, invoiceFor(booking), ctx.work) : blank();
       ruled(() => checkIn(job, req.body, ctx));

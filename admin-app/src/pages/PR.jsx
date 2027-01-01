@@ -1,181 +1,125 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { ask, useMsg } from '../dialog';
-import { RowMenu } from '../rowmenu';
 import { fmtDate, localDate } from '../lib';
+import { Badge, Chips, Empty, Field, FormSheet, Loading, Menu, PageHead, Seg, Stars, Switch, Tabs, ask, toast } from '../../../ui/ui.jsx';
+import { vehicleName } from '../../../ui/booking.jsx';
 
-const Stars = ({ n }) => <span className="stars-static" aria-label={`${n} out of 5`}>
-  {[1, 2, 3, 4, 5].map(i => <i key={i} className={(i <= n ? 'fa-solid' : 'fa-regular') + ' fa-star'} />)}
-</span>;
+const fail = e => toast(e.message, true);
 
 function state(a, today = localDate()) {
   if (!a.published) return ['Hidden', ''];
-  if (a.starts_on > today) return ['Scheduled', 'badge-info'];
+  if (a.starts_on > today) return ['Scheduled', 'soon'];
   if (a.ends_on && a.ends_on < today) return ['Ended', ''];
-  return ['Live', 'badge-success'];
+  return ['Live', 'go'];
 }
 
-function Popup({ title, note, busy, close, onSubmit, submitLabel, children }) {
-  const ref = useRef(null);
-  useEffect(() => { ref.current.showModal(); }, []);
-  return <dialog ref={ref} className="dialog member-dialog" aria-label={title} onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={onSubmit}>
-      <div className="dialog-head">
-        <div><h3>{title}</h3>{note && <p className="muted small">{note}</p>}</div>
-        <button type="button" className="icon-btn" aria-label="Close" disabled={busy} onClick={close}><i className="fa-solid fa-xmark" /></button>
-      </div>
-      {children}
-      <div className="dialog-actions">
-        <button type="button" className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
-        <button className="btn" disabled={busy}>{busy ? 'Saving...' : submitLabel}</button>
-      </div>
-    </form>
-  </dialog>;
-}
-
-function AnnouncementDialog({ item: a, close, saved }) {
+function AnnouncementForm({ item: a, reload, onClose }) {
   const [kind, setKind] = useState(a?.kind || 'announcement');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function submit(e) {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    setBusy(true); setError('');
-    try {
-      const body = { ...Object.fromEntries(f), kind, published: f.get('published') === 'on' };
-      await api(a ? `/admin/pr/announcements/${a.id}` : '/admin/pr/announcements', { method: a ? 'PUT' : 'POST', body });
-      saved(a ? 'Announcement updated.' : body.published ? 'Announcement published.' : 'Announcement saved as hidden.');
-    } catch (err) { setError(err.message); setBusy(false); }
+  async function save(values) {
+    const body = { ...values, kind, published: values.published === 'on' };
+    await api(a ? `/admin/pr/announcements/${a.id}` : '/admin/pr/announcements', { method: a ? 'PUT' : 'POST', body });
+    toast(a ? 'Announcement updated.' : body.published ? 'Announcement published.' : 'Announcement saved as hidden.');
+    reload();
   }
-  return <Popup title={a ? 'Edit announcement' : 'New announcement'} note="Shown in a strip at the top of the customer site."
-    busy={busy} close={close} onSubmit={submit} submitLabel={a ? 'Save changes' : 'Publish'}>
-    <div className="segmented wide" role="radiogroup" aria-label="Kind">
-      {[['announcement', 'Announcement'], ['promotion', 'Promotion']].map(([value, label]) =>
-        <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}>{label}</button>)}
+  return <FormSheet title={a ? 'Edit announcement' : 'New announcement'} sub="Shown in a strip at the top of the customer site."
+    submit={a ? 'Save changes' : 'Publish'} onSubmit={save} onClose={onClose}>
+    <Seg wide label="Kind" value={kind} onChange={setKind} options={[{ value: 'announcement', label: 'Announcement' }, { value: 'promotion', label: 'Promotion' }]} />
+    <Field label="Title"><input name="title" required maxLength={120} defaultValue={a?.title}
+      placeholder={kind === 'promotion' ? '15% off full service in December' : 'Closed on Poya day, 14 January'} /></Field>
+    <Field label="Details" optional><textarea name="body" rows={3} maxLength={1000} defaultValue={a?.body || ''} /></Field>
+    <div className="two">
+      <Field label="First day"><input name="starts_on" type="date" required defaultValue={a?.starts_on || localDate()} /></Field>
+      <Field label="Last day" optional><input name="ends_on" type="date" defaultValue={a?.ends_on || ''} /></Field>
     </div>
-    <label>Title<input name="title" required maxLength={120} defaultValue={a?.title} autoFocus
-      placeholder={kind === 'promotion' ? '15% off full service in December' : 'Closed on Poya day, 14 January'} /></label>
-    <label><span>Details <span className="muted small">(optional)</span></span>
-      <textarea name="body" rows={3} maxLength={1000} defaultValue={a?.body || ''} /></label>
-    <div className="member-grid">
-      <label>First day<input name="starts_on" type="date" required defaultValue={a?.starts_on || localDate()} /></label>
-      <label><span>Last day <span className="muted small">(optional)</span></span><input name="ends_on" type="date" defaultValue={a?.ends_on || ''} /></label>
-    </div>
-    <label className="check"><input type="checkbox" name="published" defaultChecked={a ? a.published : true} /> Show on the customer site</label>
-    {error && <p className="alert">{error}</p>}
-  </Popup>;
+    <Switch name="published" label="Show on the customer site" defaultChecked={a ? a.published : true} />
+  </FormSheet>;
 }
 
-function ReplyDialog({ review: r, close, saved }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true); setError('');
-    try { saved((await api(`/admin/pr/reviews/${r.id}/reply`, { method: 'PUT', body: { reply: new FormData(e.target).get('reply') } })).message); }
-    catch (err) { setError(err.message); setBusy(false); }
+function ReplyForm({ review: r, reload, onClose }) {
+  async function save(body) {
+    toast((await api(`/admin/pr/reviews/${r.id}/reply`, { method: 'PUT', body })).message);
+    reload();
   }
-  return <Popup title={`Reply to ${r.profiles?.name || 'customer'}`} note="Saved with the review and emailed to the customer."
-    busy={busy} close={close} onSubmit={submit} submitLabel={r.reply ? 'Update reply' : 'Send reply'}>
-    <blockquote className="quoted"><Stars n={r.rating} /> {r.review || <span className="muted">No written review.</span>}</blockquote>
-    <label>Your reply<textarea name="reply" rows={4} required maxLength={1000} defaultValue={r.reply || ''} autoFocus
-      placeholder="Thank them by name and answer what they raised." /></label>
-    {error && <p className="alert">{error}</p>}
-  </Popup>;
+  return <FormSheet title={`Reply to ${r.profiles?.name || 'customer'}`} sub="Saved with the review and emailed to them." submit={r.reply ? 'Update reply' : 'Send reply'} onSubmit={save} onClose={onClose}>
+    <div className="note"><Stars n={r.rating} /><p className="pre">{r.review || 'No written review.'}</p></div>
+    <Field label="Your reply"><textarea name="reply" rows={4} required maxLength={1000} defaultValue={r.reply || ''} /></Field>
+  </FormSheet>;
 }
 
-function Announcements({ setMsg }) {
+function Announcements() {
   const [list, setList] = useState(null);
   const [editing, setEditing] = useState(null); // {} = new
-  const load = () => api('/admin/pr/announcements').then(setList).catch(e => setMsg(e.message));
+  const load = () => api('/admin/pr/announcements').then(setList).catch(fail);
   useEffect(() => { load(); }, []);
-  const done = m => { setEditing(null); setMsg(m); load(); };
   async function togglePublished(a) {
-    try { await api(`/admin/pr/announcements/${a.id}`, { method: 'PUT', body: { ...a, published: !a.published } }); setMsg(a.published ? 'Hidden from the customer site.' : 'Shown on the customer site.'); load(); }
-    catch (e) { setMsg(e.message); }
+    try { await api(`/admin/pr/announcements/${a.id}`, { method: 'PUT', body: { ...a, published: !a.published } }); toast(a.published ? 'Hidden from the customer site.' : 'Shown on the customer site.'); load(); }
+    catch (e) { fail(e); }
   }
   async function remove(a) {
-    if (!await ask({ title: 'Delete announcement?', message: `"${a.title}" is removed for good.`, confirm: 'Delete', danger: true })) return;
-    try { setMsg((await api(`/admin/pr/announcements/${a.id}`, { method: 'DELETE' })).message); load(); } catch (e) { setMsg(e.message); }
+    if (!await ask({ title: 'Delete announcement?', message: `“${a.title}” is removed for good.`, confirm: 'Delete', danger: true })) return;
+    try { toast((await api(`/admin/pr/announcements/${a.id}`, { method: 'DELETE' })).message); load(); } catch (e) { fail(e); }
   }
   return <>
-    {editing && <AnnouncementDialog item={editing.id && editing} close={() => setEditing(null)} saved={done} />}
-    <div className="section-head">
-      <p className="muted">Live items show on the customer site, newest first, up to three at a time.</p>
-      <button className="btn" onClick={() => setEditing({})}><i className="fa-solid fa-plus" /> New announcement</button>
+    {editing && <AnnouncementForm item={editing.id && editing} reload={load} onClose={() => setEditing(null)} />}
+    <div className="toolbar between">
+      <span className="muted">The customer site shows the newest three live items.</span>
+      <button className="btn primary" onClick={() => setEditing({})}>New announcement</button>
     </div>
-    <div className="table-card">
-      <table className="data-table team-table">
-        <thead><tr><th>Announcement</th><th>Kind</th><th>Shows</th><th>Status</th><th /></tr></thead>
-        <tbody>
-          {!list && <tr><td colSpan={5} className="center muted">Loading...</td></tr>}
-          {list?.length === 0 && <tr><td colSpan={5} className="center muted">Nothing yet. Post opening hours, closures or a promotion.</td></tr>}
-          {list?.map(a => {
-            const [label, cls] = state(a);
-            return <tr key={a.id}>
-              <td><strong>{a.title}</strong>{a.body && <div className="muted small clamp">{a.body}</div>}</td>
-              <td>{a.kind === 'promotion' ? 'Promotion' : 'Announcement'}</td>
-              <td className="num">{a.ends_on ? `${fmtDate(a.starts_on)} to ${fmtDate(a.ends_on)}` : `From ${fmtDate(a.starts_on)}`}</td>
-              <td><span className={'badge ' + cls}>{label}</span></td>
-              <td className="row-actions"><RowMenu label={`Actions for ${a.title}`}>
-                <button role="menuitem" onClick={() => setEditing(a)}><i className="fa-solid fa-pen" /> Edit</button>
-                <button role="menuitem" onClick={() => togglePublished(a)}><i className={'fa-solid ' + (a.published ? 'fa-eye-slash' : 'fa-eye')} /> {a.published ? 'Hide' : 'Show'} on customer site</button>
-                <button role="menuitem" className="danger" onClick={() => remove(a)}><i className="fa-solid fa-trash" /> Delete</button>
-              </RowMenu></td>
-            </tr>;
-          })}
-        </tbody>
-      </table>
-    </div>
+    {!list ? <Loading /> : !list.length ? <Empty title="Nothing posted yet"><p className="muted">Post opening hours, closures or a promotion.</p></Empty> : <div className="table-wrap"><table className="table">
+      <thead><tr><th>Title</th><th>Kind</th><th>Shows</th><th>Now</th><th /></tr></thead>
+      <tbody>{list.map(a => {
+        const [label, tone] = state(a);
+        return <tr key={a.id}>
+          <td><strong>{a.title}</strong>{a.body && <span className="muted clamp">{a.body}</span>}</td>
+          <td>{a.kind === 'promotion' ? 'Promotion' : 'Announcement'}</td>
+          <td>{a.ends_on ? `${fmtDate(a.starts_on)} to ${fmtDate(a.ends_on)}` : `From ${fmtDate(a.starts_on)}`}</td>
+          <td><Badge tone={tone}>{label}</Badge></td>
+          <td className="end"><Menu label={`Actions for ${a.title}`}>
+            <button role="menuitem" onClick={() => setEditing(a)}>Edit</button>
+            <button role="menuitem" onClick={() => togglePublished(a)}>{a.published ? 'Hide from' : 'Show on'} the customer site</button>
+            <button role="menuitem" className="danger" onClick={() => remove(a)}>Delete</button>
+          </Menu></td>
+        </tr>;
+      })}</tbody>
+    </table></div>}
   </>;
 }
 
-function Reviews({ setMsg }) {
+function Reviews() {
   const [list, setList] = useState(null);
-  const [only, setOnly] = useState(false);
+  const [only, setOnly] = useState('all');
   const [replying, setReplying] = useState(null);
-  const load = () => api('/admin/pr/reviews').then(setList).catch(e => setMsg(e.message));
+  const load = () => api('/admin/pr/reviews').then(setList).catch(fail);
   useEffect(() => { load(); }, []);
-  if (!list) return <p className="muted">Loading...</p>;
+  if (!list) return <Loading />;
+  if (!list.length) return <Empty title="No reviews yet"><p className="muted">Customers can rate a job once it is completed.</p></Empty>;
   const waiting = list.filter(r => !r.reply);
-  const average = list.length ? (list.reduce((n, r) => n + r.rating, 0) / list.length).toFixed(1) : null;
-  const shown = only ? waiting : list;
+  const shown = only === 'all' ? list : waiting;
   return <>
-    {replying && <ReplyDialog review={replying} close={() => setReplying(null)} saved={m => { setReplying(null); setMsg(m); load(); }} />}
-    <div className="section-head">
-      <p className="muted">{average ? `Average ${average} from ${list.length} review${list.length === 1 ? '' : 's'}. ${waiting.length} without a reply.` : 'No reviews yet.'}</p>
-      <div className="row">
-        <button className="chip" aria-pressed={!only} onClick={() => setOnly(false)}>All</button>
-        <button className="chip" aria-pressed={only} onClick={() => setOnly(true)}>Needs a reply <span className="chip-count">{waiting.length}</span></button>
-      </div>
+    {replying && <ReplyForm review={replying} reload={load} onClose={() => setReplying(null)} />}
+    <div className="toolbar between">
+      <span className="muted">Average {(list.reduce((n, r) => n + r.rating, 0) / list.length).toFixed(1)} out of 5</span>
+      <Chips small label="Show" value={only} onChange={v => setOnly(v || 'all')} options={[{ value: 'all', label: 'All', hint: list.length }, { value: 'waiting', label: 'Needs a reply', hint: waiting.length }]} />
     </div>
-    {!shown.length && <div className="card empty-state"><h3>{only ? 'Every review has a reply' : 'No reviews yet'}</h3>
-      <p className="muted">{only ? 'New reviews show up here when customers rate a completed job.' : 'Customers can rate a job once it is completed.'}</p></div>}
-    <div className="review-list">
-      {shown.map(r => <article key={r.id} className="review">
-        <div className="row between">
-          <div><strong>{r.profiles?.name || 'Customer'}</strong> <Stars n={r.rating} /></div>
-          <span className="muted small">{fmtDate(r.created_at)}</span>
-        </div>
-        <p className="muted small">{r.bookings?.service_name}, {r.bookings?.vehicle_details}</p>
-        <p>{r.review || <span className="muted">No written review.</span>}</p>
-        {r.reply && <div className="reply"><span className="muted small">Your reply, {fmtDate(r.replied_at)}</span><p className="pre">{r.reply}</p></div>}
-        <div><button className="btn-sm" onClick={() => setReplying(r)}><i className="fa-solid fa-reply" /> {r.reply ? 'Edit reply' : 'Reply'}</button></div>
+    {!shown.length && <Empty title="Every review has a reply" />}
+    <section className="reviews">
+      {shown.map(r => <article key={r.id}>
+        <p className="row"><strong>{r.profiles?.name || 'Customer'}</strong><Stars n={r.rating} /><span className="muted small">{fmtDate(r.created_at)}</span></p>
+        {r.review && <p className="pre">{r.review}</p>}
+        <p className="muted small">{r.bookings?.service_name}, {r.bookings && vehicleName(r.bookings)}</p>
+        {r.reply && <div className="note"><p className="pre">{r.reply}</p><p className="muted small">You replied on {fmtDate(r.replied_at)}</p></div>}
+        <button className="link" onClick={() => setReplying(r)}>{r.reply ? 'Edit reply' : 'Reply'}</button>
       </article>)}
-    </div>
+    </section>
   </>;
 }
 
 export function PR() {
   const [tab, setTab] = useState('announcements');
-  const [toast, setMsg] = useMsg();
   return <>
-    {toast}
-    <div className="page-head"><div><h1>Public relations</h1><p className="muted">What customers see from the workshop: announcements, promotions and replies to reviews.</p></div></div>
-    <div className="tabs" role="tablist">
-      {[['announcements', 'Announcements'], ['reviews', 'Reviews']].map(([key, label]) =>
-        <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>)}
-    </div>
-    {tab === 'announcements' ? <Announcements setMsg={setMsg} /> : <Reviews setMsg={setMsg} />}
+    <PageHead title="Public relations" />
+    <Tabs label="Public relations" value={tab} onChange={setTab} options={[['announcements', 'Announcements'], ['reviews', 'Reviews']]}>
+      {tab === 'announcements' ? <Announcements /> : <Reviews />}
+    </Tabs>
   </>;
 }

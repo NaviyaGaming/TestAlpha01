@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { applyAction } from './data';
-import { toast } from './ui';
+import { glide, toast } from './ui';
 
 const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const configured = Boolean(url && key);
@@ -12,7 +12,13 @@ const supabase = configured ? createClient(url, key) : null;
 let state = { phase: 'loading', db: null, error: '' };
 const subs = new Set();
 const subscribe = f => (subs.add(f), () => subs.delete(f));
-const set = patch => { state = { ...state, ...patch }; subs.forEach(f => f()); };
+// A job that changed stage travels to its new lane; anything else just updates.
+const stages = s => s.phase + s.db?.jobs.map(j => j.id + j.stage);
+const set = patch => {
+  const before = stages(state), tell = () => subs.forEach(f => f());
+  state = { ...state, ...patch };
+  if (stages(state) === before) tell(); else glide(tell);
+};
 export const useStore = () => useSyncExternalStore(subscribe, () => state);
 export const useDb = () => useStore().db;
 

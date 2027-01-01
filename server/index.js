@@ -637,6 +637,9 @@ async function getBusiness() {
   return business = data || BUSINESS;
 }
 
+// The same details for the customer site's home page. Public: they are printed on every invoice anyway.
+app.get('/api/business', async (req, res) => res.json(await getBusiness()));
+
 app.get('/api/admin/business', admin, async (req, res) => res.json(await getBusiness()));
 
 app.put('/api/admin/business', admin, async (req, res) => {

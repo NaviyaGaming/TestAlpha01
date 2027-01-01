@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { presentBooking } from './booking-items.js';
 import { billing, catalogue, jobFrom, parseVehicle, statusOf } from './workshop.js';
-import { CHECKS, QC_CHECKS, applyAction, checkIn, freeTag, neededSkills, nextServiceAt, rankMechanics, total } from './workshop-rules.js';
+import { QC_CHECKS, applyAction, checkIn, freeTag, neededSkills, nextServiceAt, pointsOf, rankMechanics, total } from './workshop-rules.js';
+import { cleanMarks } from './vehicle-parts.js';
 
 const work = catalogue([
   { id: 3, model: null, service_name: 'Oil & Filter Change', price: 7500, est_time: '1 Hour' },
@@ -26,7 +27,7 @@ test('a job runs from drop-off to handover, and only approved work is billed', (
   assert.deepEqual(job.checkIn.belongings, ['Documents']);
 
   assert.throws(() => act(job, 'inspected'), /every inspection point/);
-  act(job, 'rate', { checks: Object.fromEntries(CHECKS.map(c => [c.name, 'ok'])) });
+  act(job, 'rate', { checks: Object.fromEntries(pointsOf(job).map(c => [c.name, 'ok'])) });
   act(job, 'recommend', { ref: 4, on: true });
   act(job, 'recommend', { ref: 6, on: true });
   assert.throws(() => act(job, 'recommend', { ref: 3, on: true }), /already agreed/);
@@ -89,4 +90,30 @@ test('mechanics rank free first, then by skill; tags reuse the lowest free numbe
   assert.deepEqual(rankMechanics(users, skills).map(r => r.m.name), ['Kasun', 'Saman', 'Nimal']);
   assert.equal(freeTag([1, null, 3]), 2);
   assert.equal(new Date(nextServiceAt(80000, { km: 5000, months: 6 }, new Date(2026, 0, 15).getTime()).date).getMonth(), 6);
+});
+
+test('check-in keeps only marks this vehicle can have', () => {
+  const job = view(booking());
+  const damage = { 'Left front door': ['dent', 'scratch', 'leak'], Tailgate: ['dent'], 'Spare wheel': 'missing', Wing: ['dent'], constructor: ['dent'], Radiator: [], Bonnet: null };
+  checkIn(job, { ...drop, damage }, { ...ctx, vehicle: { type: 'car', fuel: 'Petrol' } });
+  assert.deepEqual(job.checkIn.damage, { 'Left front door': ['scratch', 'dent'], 'Spare wheel': ['missing'] });
+  for (const bad of [null, 'x', 5, ['dent']]) assert.deepEqual(cleanMarks(bad), {});
+});
+
+test('the vehicle is classified at check-in, staff can correct it, and the inspection follows from it', () => {
+  const inspect = (vehicle, set) => { const job = view(booking()); checkIn(job, { ...drop, set }, { ...ctx, vehicle }); return job; };
+  const names = job => pointsOf(job).map(c => c.name);
+  const leaf = inspect({ make: 'Nissan', model: 'Leaf', year: 2018, type: 'car', fuel: 'Electric' });
+  assert.ok(names(leaf).includes('Drive battery health') && !names(leaf).includes('Engine oil'));
+  assert.throws(() => act(leaf, 'rate', { checks: { 'Engine oil': 'ok' } }), /Unknown inspection point/);
+
+  const montero = { make: 'Mitsubishi', model: 'Montero', year: 2012, type: 'suv', fuel: 'Petrol' };
+  assert.equal(inspect(montero).checkIn.profile.engine, 'v6');
+  const fixed = inspect(montero, { engine: 'i4', drive: 'nonsense', frame: true });
+  assert.deepEqual([fixed.checkIn.profile.engine, fixed.checkIn.profile.set], ['i4', { engine: 'i4' }]);
+
+  // A job that was already in the workshop when this was added keeps the points it started with.
+  const before = inspect(montero);
+  delete before.checkIn.profile;
+  assert.equal(names(before).length, 14);
 });

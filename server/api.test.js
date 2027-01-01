@@ -123,3 +123,10 @@ test('nobody books past the last open day, and the calendar says which day that 
   const { json } = await call('amal', 'GET', '/availability?month=' + ymd(0).slice(0, 7));
   assert.equal(json.until, ymd(MAX_DAYS_AHEAD));
 });
+
+test('the home page gets the saved contact details without signing in', async () => {
+  fake.tables.business = [{ id: 1, name: 'Kandy Auto Care', address: '12 Peradeniya Road', phone: '0812000000', email: '' }];
+  const res = await fetch(base + '/business');
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).phone, '0812000000');
+});

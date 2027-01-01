@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Check, Plus, X, ChevronRight, KeyRound, CirclePause, Undo2 } from 'lucide-react';
+import { Check, Plus, X, KeyRound, CirclePause, Undo2 } from 'lucide-react';
 import { useDb, act } from './store';
-import { CHECKS, RATINGS, HOLDS, IN_SHOP, money, billable, servicesFor, nextStage, workDone, progress } from './data';
-import { Plate, Chips, Seg, Track, Sheet, CheckRow, JobHead, TopBar, ServicePicker, useRoute, go, vehicleOf, customerOf, carName, CheckInRecord } from './ui';
+import { pointsOf, RATINGS, HOLDS, IN_SHOP, money, billable, servicesFor, nextStage, workDone, progress } from './data';
+import { Bar, Plate, Chips, Seg, StageTrack, Sheet, closeSheet, CheckRow, JobHead, PageHead, Empty, WorkshopBar, ServicePicker, useRoute, go, vehicleOf, customerOf, carName, CheckInRecord } from './ui';
+import { LikelyFaults } from './parts';
 
 const WAITING = { approval: 'Waiting for the customer to approve', qc: 'Quality check at the counter', ready: 'Ready for the customer', delivered: 'Handed over' };
 
@@ -10,7 +11,7 @@ export function MechanicApp({ user }) {
   const [page, id] = useRoute();
   return (
     <>
-      <TopBar user={user} />
+      <WorkshopBar user={user} />
       <main className="page narrow">{page === 'job' ? <MechJob id={+id} user={user} /> : <MyJobs user={user} />}</main>
     </>
   );
@@ -23,12 +24,7 @@ function MyJobs({ user }) {
   const waiting = mine.filter(j => !todo.includes(j));
   return (
     <>
-      <header className="page-head">
-        <div>
-          <h1>Hi {user.name.split(' ')[0]}</h1>
-          <p className="sub">{todo.length ? `${todo.length} vehicle${todo.length > 1 ? 's' : ''} for you.` : 'Nothing for you right now. New jobs show up here.'}</p>
-        </div>
-      </header>
+      <PageHead title="Your jobs" sub={todo.length ? `${todo.length} vehicle${todo.length > 1 ? 's' : ''} to work on.` : 'Nothing to work on right now. New jobs show up here.'} />
       <div className="mech-list">{todo.map(j => <MechCard key={j.id} job={j} db={db} />)}</div>
       {waiting.length > 0 && <>
         <h2 className="section-title">Waiting on the counter</h2>
@@ -45,13 +41,13 @@ function MechCard({ job, db, quiet }) {
     : job.stage === 'work' ? (job.qcNote ? 'Fix and send back' : 'Continue the work') : WAITING[job.stage];
   const what = [...job.concerns, ...billable(job).map(t => t.name)].join(', ');
   return (
-    <button className={'mech-card' + (quiet ? ' quiet' : '')} onClick={() => go('job/' + job.id)}>
-      <span className="mech-card-top"><Plate no={v.plate} big />{job.tag && <span className="tag"><KeyRound size={14} aria-hidden />{job.tag}</span>}</span>
+    <button className={'mech-card' + (quiet ? ' quiet' : '')} style={{ viewTransitionName: 'job-' + job.id }} onClick={() => go('job/' + job.id)}>
+      <span className="mech-card-top"><Plate no={v.plate} big id={job.id} />{job.tag && <span className="tag"><KeyRound size={14} aria-hidden />{job.tag}</span>}</span>
       <span className="mech-card-car">{carName(v)}</span>
       <span className="mech-card-what">{job.type === 'repair' ? 'Repair' : 'Service'}: {what || 'find the fault'}</span>
       {job.qcNote && <span className="alert"><Undo2 size={16} aria-hidden />Sent back: {job.qcNote}</span>}
       {job.hold && <span className="hold"><CirclePause size={14} aria-hidden />{job.hold}</span>}
-      <span className={quiet ? 'with' : 'next'}>{action}{!quiet && <ChevronRight size={18} aria-hidden />}</span>
+      <span className={quiet ? 'with' : 'next'}>{action}</span>
     </button>
   );
 }
@@ -60,30 +56,31 @@ function MechJob({ id, user }) {
   const db = useDb();
   const job = db.jobs.find(j => j.id === id);
   if (!job || !job.mechanicIds.includes(user.id)) {
-    return <section className="panel empty"><p>This job isn’t assigned to you.</p><a className="btn" href="#/">Back to your jobs</a></section>;
+    return <Empty title="This job isn’t assigned to you"><a className="btn" href="#/">Back to your jobs</a></Empty>;
   }
   const send = (action, body, msg) => act(id, action, body, msg);
   const work = servicesFor(db.work, vehicleOf(db, job));
   return (
     <>
       <JobHead job={job} v={vehicleOf(db, job)} c={customerOf(db, job)} showPhone={false} />
-      <Track stage={job.stage} />
-      {job.stage === 'inspection' && <Inspection job={job} work={work} send={send} />}
+      <StageTrack stage={job.stage} />
+      {job.stage === 'inspection' && <Inspection job={job} vehicle={vehicleOf(db, job)} work={work} send={send} />}
       {job.stage === 'work' && <Work job={job} send={send} />}
       {!['inspection', 'work'].includes(job.stage) && (
         <section className="panel quiet"><h2>{WAITING[job.stage]}</h2><p className="muted">Nothing to do on this one for now.</p></section>
       )}
-      <CheckInRecord job={job} />
+      <CheckInRecord job={job} vehicle={vehicleOf(db, job)} />
     </>
   );
 }
 
-function Inspection({ job, work, send }) {
+function Inspection({ job, vehicle, work, send }) {
   const [adding, setAdding] = useState(false);
+  const points = pointsOf(job);
   const proposed = job.tasks.filter(t => t.state === 'proposed');
   const proposedRefs = proposed.map(t => t.ref);
   const agreed = new Set(billable(job).map(t => t.ref));
-  const left = CHECKS.filter(ch => !job.inspection[ch.name]).length;
+  const left = points.filter(ch => !job.inspection[ch.name]).length;
   const toggleWork = ref => send('recommend', { ref, on: !proposedRefs.includes(ref) });
   const to = nextStage(job);
   const finish = () => send('inspected', {},
@@ -93,13 +90,19 @@ function Inspection({ job, work, send }) {
 
   return (
     <>
+      <LikelyFaults job={job} vehicle={vehicle} title="Check these first">
+        {fault => {
+          const fix = work.find(w => fault.fix.includes(w.name) && !agreed.has(w.id));
+          return fix && <Recommend work={fix} on={proposedRefs.includes(fix.id)} onClick={() => toggleWork(fix.id)} />;
+        }}
+      </LikelyFaults>
       <section className="panel act">
         <div className="panel-head">
           <h2>Inspection</h2>
-          {left > 0 && <button className="btn" onClick={() => send('rate', { checks: Object.fromEntries(CHECKS.filter(ch => !job.inspection[ch.name]).map(ch => [ch.name, 'ok'])) })}>Mark the rest good</button>}
+          {left > 0 && <button className="btn" onClick={() => send('rate', { checks: Object.fromEntries(points.filter(ch => !job.inspection[ch.name]).map(ch => [ch.name, 'ok'])) })}>Mark the rest good</button>}
         </div>
         <ul className="inspect">
-          {CHECKS.map(ch => {
+          {points.map(ch => {
             const r = job.inspection[ch.name];
             const fix = (r === 'soon' || r === 'now') && work.find(w => ch.fix.includes(w.name) && !agreed.has(w.id));
             const on = fix && proposedRefs.includes(fix.id);
@@ -107,11 +110,7 @@ function Inspection({ job, work, send }) {
               <li key={ch.name} className={r || ''}>
                 <span className="inspect-name">{ch.name}</span>
                 <Seg label={ch.name} options={RATINGS} value={r} onChange={x => send('rate', { checks: { [ch.name]: x } })} />
-                {fix && (
-                  <button type="button" className={'chip suggest' + (on ? ' on' : '')} aria-pressed={on} onClick={() => toggleWork(fix.id)}>
-                    {on ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}Recommend {fix.name.toLowerCase()}<small>{money(fix.price)}</small>
-                  </button>
-                )}
+                {fix && <Recommend work={fix} on={on} onClick={() => toggleWork(fix.id)} />}
               </li>
             );
           })}
@@ -145,12 +144,18 @@ function Inspection({ job, work, send }) {
         <Sheet title="Add other work" onClose={() => setAdding(false)}>
           <ServicePicker label="Other work" work={work.filter(w => !agreed.has(w.id))} value={proposedRefs}
             onChange={next => toggleWork([...next, ...proposedRefs].find(ref => next.includes(ref) !== proposedRefs.includes(ref)))} />
-          <div className="sheet-foot"><button className="btn primary big" onClick={() => setAdding(false)}>Done</button></div>
+          <div className="sheet-foot"><button className="btn primary big" onClick={e => closeSheet(e.currentTarget)}>Done</button></div>
         </Sheet>
       )}
     </>
   );
 }
+
+const Recommend = ({ work, on, onClick }) => (
+  <button type="button" className={'chip suggest' + (on ? ' on' : '')} aria-pressed={on} onClick={onClick}>
+    {on ? <Check size={16} aria-hidden /> : <Plus size={16} aria-hidden />}Recommend {work.name}<small>{money(work.price)}</small>
+  </button>
+);
 
 function Work({ job, send }) {
   const lines = billable(job);
@@ -161,7 +166,7 @@ function Work({ job, send }) {
       {job.qcNote && <p className="alert" role="alert"><Undo2 size={18} aria-hidden />Sent back from quality check: {job.qcNote}</p>}
       <section className="panel act">
         <div className="panel-head"><h2>The work</h2><span className="muted">{done} of {all} done</span></div>
-        <span className="bar" role="img" aria-label={`${done} of ${all} done`}><span style={{ width: `${all ? (done / all) * 100 : 0}%` }} /></span>
+        <Bar value={done} of={all} label={`${done} of ${all} done`} />
         {lines.map(t => <div key={t.id} className="work-line"><CheckRow on={t.done} onClick={() => send('tick', { line: t.id, done: !t.done })}>{t.name}</CheckRow></div>)}
         {declined.length > 0 && <p className="muted small">The customer said no to {declined.map(t => t.name.toLowerCase()).join(', ')}. Leave these.</p>}
       </section>

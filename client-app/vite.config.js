@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, strictPort: true, proxy: { '/api': 'http://localhost:4100' } },
+  // ../ui has no node_modules of its own: its imports come from this app's.
+  resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },
+  // allow '..': the components in ../ui, and the booking rules in ../server.
+  server: { port: 5173, strictPort: true, proxy: { '/api': 'http://localhost:4100' }, fs: { allow: ['..'] } },
   preview: { port: 5173 },
 });

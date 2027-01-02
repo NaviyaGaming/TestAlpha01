@@ -15,10 +15,10 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
   return json;
 }
 
-// Authenticated file download (invoice PDF, CSV export).
-export async function download(path, filename) {
-  const res = await api(path, { raw: true });
+// The invoice PDF needs the sign-in, so a plain link can't fetch it.
+export async function downloadInvoice(id) {
+  const res = await api(`/bookings/${id}/invoice`, { raw: true });
   const url = URL.createObjectURL(await res.blob());
-  Object.assign(document.createElement('a'), { href: url, download: filename }).click();
+  Object.assign(document.createElement('a'), { href: url, download: `TorquePoint-Invoice-${id}.pdf` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

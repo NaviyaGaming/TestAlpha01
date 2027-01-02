@@ -1,171 +1,117 @@
-import { JobSheet, StatusBadge, PaidBadge, vehicleName } from './JobSheet';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
-import { Brand, ChartBox, MonthCalendar, usePoll } from '../components';
-import { Select } from '../select';
-import { RowMenu } from '../rowmenu';
-import { ask, useMsg } from '../dialog';
-import { STATUSES, money, fmtDate, localDate } from '../lib';
+import { Bars } from '../components';
+import { STATUSES, money, fmtDate, fmtTime, localDate } from '../lib';
+import { Badge, Calendar, CheckRow, Chips, Empty, Field, FormSheet, Loading, Menu, PageHead, Password, Plate, SearchBox, Seg, Select, TopBar, ask, glide, toast, Stars, usePoll } from '../../../ui/ui.jsx';
+import { JobSheet } from './JobSheet';
+import { StatusBadge, vehicleName } from '../../../ui/booking.jsx';
 
-const PALETTE = ['#0052CC', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#0EA5E9', '#EC4899', '#D97706', '#14B8A6', '#6366F1'];
+const fail = e => toast(e.message, true);
 
-const NAV = [
-  ['Overview', [['/', 'fa-gauge', 'Dashboard'], ['/job-cards', 'fa-clipboard-list', 'Job Cards']]],
-  ['Management', [['/services', 'fa-screwdriver-wrench', 'Services'], ['/inventory', 'fa-boxes-stacked', 'Inventory'], ['/mechanics', 'fa-users', 'Staff']], 'admin'],
-  ['Support', [['/chat', 'fa-comments', 'Messages']]],
-  ['Settings', [['/calendar', 'fa-calendar-days', 'Calendar']]],
-];
+// [path, label, admin only]. Job cards comes first and is the home page: it is where the day's work happens.
+const NAV = [['', 'Job cards'], ['customers', 'Customers'], ['calendar', 'Calendar'], ['chat', 'Messages'], ['overview', 'Overview'],
+  ['services', 'Services', true], ['inventory', 'Inventory', true], ['staff', 'Staff', true], ['hr', 'HR', true], ['pr', 'PR', true]];
 
 export function AdminLayout() {
   const { profile, logout } = useAuth();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [business, setBusiness] = useState(false);
   const isAdmin = profile.role === 'admin';
-  const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark');
-  useEffect(() => {
-    if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
-    localStorage.setItem('theme', dark ? 'dark' : 'light');
-  }, [dark]);
+  const link = path => ({
+    href: '/' + path,
+    onClick: e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); glide(() => { navigate('/' + path); scrollTo(0, 0); }); },
+  });
 
-  return <div className="admin-shell">
-    <aside className="side-nav">
-      <Brand to="/" suffix={isAdmin ? 'Admin' : 'Staff'} />
-      <nav>
-        {NAV.filter(([, , only]) => !only || only === profile.role).map(([group, links]) => <div key={group} className="side-group">
-          <div className="side-label">{group}</div>
-          {links.map(([to, icon, label]) => <NavLink key={to} to={to} end={to === '/'}><i className={'fa-solid ' + icon} /> {label}</NavLink>)}
-        </div>)}
-      </nav>
-      <div className="side-foot">
-        <div className="side-user">
-          <span className="avatar">{(profile.name || profile.email)[0].toUpperCase()}</span>
-          <div><strong>{profile.name || (isAdmin ? 'Admin' : 'Staff')}</strong><div className="muted small">{profile.email}</div></div>
-        </div>
-        <div className="row">
-          <button className="theme-toggle" onClick={() => setDark(d => !d)} aria-label="Toggle dark mode"><i className={'fa-solid ' + (dark ? 'fa-sun' : 'fa-moon')} /></button>
-          <button className="btn-sm danger side-logout" onClick={logout}><i className="fa-solid fa-right-from-bracket" /> Log out</button>
-        </div>
-      </div>
-    </aside>
-    <main className="container wide"><Outlet /></main>
-  </div>;
+  return <>
+    <TopBar user={profile} role={isAdmin ? 'Admin' : 'Front desk'} at={pathname.slice(1)} link={link} nav={NAV.filter(([, , adminOnly]) => isAdmin || !adminOnly)} onSignOut={logout}>
+      {isAdmin && <button role="menuitem" onClick={() => setBusiness(true)}>Business details</button>}
+    </TopBar>
+    <main className="page"><Outlet /></main>
+    {business && <BusinessDetails onClose={() => setBusiness(false)} />}
+  </>;
 }
 
-
-function TeamStatus({ mechanics }) {
-  const available = mechanics.filter(m => m.is_available).length;
-  return (
-    <div className="card mech-team">
-      <div>
-        <div className="stat-label">MECHANIC TEAM STATUS</div>
-        <div className="mech-list">
-          {mechanics.map(m => <span key={m.id} className="mech-item"><span className={'mech-dot ' + (m.is_available ? 'on' : 'off')} />{m.name} <span className="muted small">({m.is_available ? 'Available' : 'Busy'})</span></span>)}
-        </div>
+// The details printed on invoices.
+function BusinessDetails({ onClose }) {
+  const [biz, setBiz] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api('/admin/business').then(setBiz).catch(e => setError(e.message)); }, []);
+  return <FormSheet title="Business details" sub="Printed on every invoice." submit="Save details" disabled={!biz} onClose={onClose}
+    onSubmit={async body => toast((await api('/admin/business', { method: 'PUT', body })).message)}>
+    {error && <p className="error" role="alert">{error}</p>}
+    {!biz ? !error && <Loading /> : <>
+      <Field label="Business name"><input name="name" required maxLength={100} defaultValue={biz.name} /></Field>
+      <Field label="Address"><input name="address" maxLength={200} defaultValue={biz.address} /></Field>
+      <div className="two">
+        <Field label="Phone"><input name="phone" type="tel" maxLength={30} defaultValue={biz.phone} /></Field>
+        <Field label="Email"><input name="email" type="email" maxLength={254} defaultValue={biz.email} /></Field>
       </div>
-      <div className="center"><div className="stat-value">{available} / {mechanics.length}</div><div className="stat-label">Available Now</div></div>
-    </div>
-  );
+    </>}
+  </FormSheet>;
+}
+
+// "4 of 6 mechanics free. Saman and Kasun are on jobs."
+function teamNow(mechanics) {
+  const busy = mechanics.filter(m => !m.is_available).map(m => m.name);
+  const names = new Intl.ListFormat('en').format(busy);
+  return `${mechanics.length - busy.length} of ${mechanics.length} mechanics free.${busy.length ? ` On a job: ${names}.` : ''}`;
 }
 
 export function Dashboard() {
   const isAdmin = useAuth().profile.role === 'admin';
   const [stats, setStats] = useState(null);
-  const [toast, setMsg] = useMsg();
-  useEffect(() => { api('/admin/dashboard').then(setStats).catch(e => setMsg(e.message)); }, []);
-  if (!stats) return toast || <p className="muted">Loading...</p>;
+  useEffect(() => { api('/admin/dashboard').then(setStats).catch(fail); }, []);
+  if (!stats) return <><PageHead title="Overview" /><Loading /></>;
+  const popular = Object.entries(stats.popular).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const day = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
   return <>
-    {toast}
-    <div className="page-head"><h1>Service Center Overview</h1></div>
-
-    <TeamStatus mechanics={stats.mechanics} />
-
-    <div className="stats-grid">
-      <div className="card stat-card"><i className="fa-solid fa-car-side" /><div className="stat-label">TOTAL BOOKINGS</div><div className="stat-value">{stats.totalBookings}</div></div>
-      {isAdmin && <div className="card stat-card"><i className="fa-solid fa-arrow-trend-up success" /><div className="stat-label">REVENUE (PAID)</div><div className="stat-value">{money(stats.totalRevenue)}</div></div>}
-      <div className="card stat-card"><i className="fa-solid fa-hourglass-half warning" /><div className="stat-label">UNPAID BOOKINGS</div><div className="stat-value">{stats.unpaid}</div></div>
+    <PageHead title="Overview" sub={teamNow(stats.mechanics)}>
+      {isAdmin && <button className="btn" title="All bookings except cancelled" onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(fail)}>Export CSV</button>}
+    </PageHead>
+    <dl className="figures">
+      <div><dt>Bookings</dt><dd>{stats.totalBookings}</dd></div>
+      <div><dt>Waiting for payment</dt><dd>{stats.unpaid}</dd></div>
+      {isAdmin && <div><dt>Paid so far</dt><dd>{money(stats.totalRevenue)}</dd></div>}
+    </dl>
+    <div className="halves">
+      {isAdmin && <section className="panel"><h2>Paid in the last 7 days</h2><Bars rows={Object.entries(stats.revenue).map(([d, n]) => [day(d), n])} format={money} /></section>}
+      <section className="panel"><h2>Most booked services</h2>{popular.length ? <Bars rows={popular} /> : <p className="muted">No bookings yet.</p>}</section>
     </div>
-
-    <div className="charts-grid">
-      {isAdmin && <div className="card"><h3>Revenue (Last 7 Days)</h3>
-        <ChartBox config={{
-          type: 'bar',
-          data: { labels: Object.keys(stats.revenue).map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })),
-            datasets: [{ label: 'Revenue (Rs.)', data: Object.values(stats.revenue), backgroundColor: 'rgba(0,82,204,0.6)', borderRadius: 4 }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
-        }} />
-      </div>}
-      <div className="card popular-services"><h3>Most Popular Services</h3>
-        <ChartBox config={{
-          type: 'pie',
-          data: { labels: Object.keys(stats.popular), datasets: [{ data: Object.values(stats.popular), backgroundColor: PALETTE }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
-        }} />
-        {isAdmin && <button type="button" className="btn btn-outline" title="Export all bookings except cancelled"
-          onClick={() => download('/admin/export.csv', 'torquepoint_bookings.csv').catch(e => setMsg(e.message))}>
-          <i className="fa-solid fa-file-csv" /> Export CSV
-        </button>}
-      </div>
-    </div>
-
-    <div className="card">
-      <h3>Customer Feedback & Ratings</h3>
-      {stats.ratings.length === 0 ? <p className="muted center">No customer ratings yet.</p> : (
-        <div className="ratings-grid">
-          {stats.ratings.map((r, i) => (
-            <div key={i} className="rating-card">
-              <div className="row between"><strong>{r.profiles?.name || 'Customer'}</strong>
-                <span className="stars-static">{[1, 2, 3, 4, 5].map(n => <i key={n} className={(n <= r.rating ? 'fa-solid' : 'fa-regular') + ' fa-star'} />)}</span></div>
-              <p className="muted small"><i className="fa-solid fa-car" /> {r.bookings?.vehicle_details} | <i className="fa-solid fa-wrench" /> {r.bookings?.service_name}</p>
-              <p><em>"{r.review || 'No written review provided.'}"</em></p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <section className="reviews">
+      <h2>Latest ratings</h2>
+      {!stats.ratings.length && <p className="muted">None yet. Customers can rate a job once it is completed.</p>}
+      {stats.ratings.map((r, i) => <article key={i}>
+        <p className="row"><strong>{r.profiles?.name || 'Customer'}</strong><Stars n={r.rating} /></p>
+        {r.review && <p className="pre">{r.review}</p>}
+        <p className="muted small">{r.bookings?.service_name}, {r.bookings && vehicleName(r.bookings)}</p>
+      </article>)}
+    </section>
   </>;
 }
 
-function TeamEditor({ job, close, save }) {
-  const dialog = useRef(null);
+function TeamEditor({ job, saved, onClose }) {
   const [team, setTeam] = useState(null);
   const multiple = Array.isArray(job.mechanic_ids);
   const previous = job.mechanic_ids ?? (job.assigned_mechanic_id ? [job.assigned_mechanic_id] : []);
   const [ids, setIds] = useState(previous);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    dialog.current.showModal();
-    api('/admin/team').then(setTeam).catch(e => setError(e.message));
-  }, []);
+  useEffect(() => { api('/admin/team').then(setTeam).catch(e => setError(e.message)); }, []);
+  const toggle = id => setIds(ids.includes(id) ? ids.filter(x => x !== id) : multiple ? [...ids, id] : [id]);
 
-  async function submit() {
-    setBusy(true);
-    try {
-      await api(`/admin/bookings/${job.id}/mechanics`, { method: 'PATCH', body: { ids, previous } });
-      save();
-    } catch (e) { setError(e.message); setBusy(false); }
-  }
-
-  return <dialog ref={dialog} className="team-editor" aria-labelledby="team-title" onCancel={e => busy ? e.preventDefault() : close()}>
-    <h2 id="team-title">{multiple ? 'Assign mechanics' : 'Assign mechanic'}</h2>
-    <p className="muted">#INV-{job.id} · {job.vehicle_details}</p>
-    <p className="small">{multiple ? 'Select one or more mechanics. Uncheck a name to release it.' : 'Select one available mechanic or leave the job unassigned.'}</p>
-    {!multiple && <label className="list-row"><input type="radio" name="mechanic" disabled={busy} checked={!ids.length} onChange={() => setIds([])} />Unassigned</label>}
-    {error && <p role="alert" className="danger">{error}</p>}
-    {team?.length === 0 && <p>Add mechanics in Staff first.</p>}
+  return <FormSheet title="Who works on it?" sub={`Job ${job.id}, ${vehicleName(job)}`} disabled={!team} onClose={onClose}
+    onSubmit={async () => { await api(`/admin/bookings/${job.id}/mechanics`, { method: 'PATCH', body: { ids, previous } }); saved(); }}>
+    {error && <p role="alert" className="error">{error}</p>}
+    {!team && !error && <Loading />}
+    {team?.length === 0 && <p>Add mechanics on the Staff page first.</p>}
     {team?.map(m => {
       const taken = !m.is_available && !previous.includes(m.id);
-      return <label key={m.id} className="list-row">
-        <input type={multiple ? "checkbox" : "radio"} name="mechanic" checked={ids.includes(m.id)} disabled={busy || taken}
-          onChange={e => setIds(!multiple ? [m.id] : e.target.checked ? [...ids, m.id] : ids.filter(id => id !== m.id))} />
-        {m.name} <span className="muted">#{m.id} {taken && '· Busy'}</span>
-      </label>;
+      return <CheckRow key={m.id} on={ids.includes(m.id)} disabled={taken} onClick={() => toggle(m.id)}>{m.name}{taken && <span className="muted">, on another job</span>}</CheckRow>;
     })}
-    <div className="row between">
-      <button className="btn btn-outline" disabled={busy} onClick={close}>Cancel</button>
-      <button className="btn" disabled={busy || !team} onClick={submit}>{multiple ? `Save team (${ids.length})` : 'Save assignment'}</button>
-    </div>
-  </dialog>;
+    {!ids.length && team && <p className="muted small">Nobody picked: the job goes back to unassigned.</p>}
+  </FormSheet>;
 }
 
 export function JobCards() {
@@ -174,348 +120,271 @@ export function JobCards() {
   const [sheet, setSheet] = useState(null); // { job, tab } for the JobSheet popup
   const [editing, setEditing] = useState(null);
   const [rows, setRows] = useState(null);
-  const [filter, setFilter] = useState({ search: '', status: '' });
-  const [toast, setMsg] = useMsg();
-  const qs = () => new URLSearchParams(filter).toString();
-
-  const loadRows = () => api('/admin/bookings?' + qs()).then(setRows).catch(e => setMsg(e.message));
+  const [search, setSearch] = useState('');
+  const [status, setStage] = useState('');
   const [mechanics, setMechanics] = useState(null);
-  const loadTeam = () => api('/admin/team').then(setMechanics).catch(e => setMsg(e.message));
+
+  // Rows slide to their new place. ponytail: only for short lists, since every named plate is a separate snapshot.
+  const loadRows = () => api('/admin/bookings?' + new URLSearchParams({ search, status })).then(r => glide(() => setRows(r))).catch(fail);
+  const loadTeam = () => api('/admin/team').then(setMechanics).catch(fail);
   usePoll(loadTeam, 30000);
-  useEffect(() => { loadRows(); }, [filter.status]);
-  function refreshJobs() {
-    loadRows();
-    loadTeam();
-  }
+  useEffect(() => { loadRows(); }, [status]);
+  useEffect(() => { const t = rows && setTimeout(loadRows, 300); return () => clearTimeout(t); }, [search]);
+
   async function act(promise) {
-    try { setMsg((await promise).message); } catch (e) { setMsg(e.message); }
-    refreshJobs();
+    try { toast((await promise).message); } catch (e) { fail(e); }
+    loadRows(); loadTeam();
   }
   const setStatus = (id, status) => act(api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } }));
-  const markPaid = async b => await ask({ title: 'Mark as paid?', message: `Mark #INV-${b.id} as paid for ${money(b.price)} including parts and email the invoice to the customer?`, confirm: 'Mark paid', icon: 'fa-money-bill' }) &&
+  const markPaid = async b => await ask({ title: `Mark job ${b.id} as paid?`, message: `${money(b.price)}, parts included. The invoice is emailed to the customer.`, confirm: 'Mark as paid' }) &&
     act(api(`/admin/bookings/${b.id}/paid`, { method: 'POST', body: { total: b.price } }));
 
   return <>
-    {toast}
-    <div className="page-head"><div>
-      <h1>Job Cards</h1>
-      <p className="muted">{rows ? `${rows.length} job${rows.length === 1 ? '' : 's'} · ` : ''}Click a card for details, spare parts and customer updates.</p>
-    </div></div>
+    <PageHead title="Job cards" sub={mechanics && teamNow(mechanics)}>
+      <SearchBox placeholder="Plate, vehicle, email or job number" value={search} onChange={setSearch} />
+    </PageHead>
     {sheet && <JobSheet {...sheet} close={() => { setSheet(null); loadRows(); }} />}
-    {mechanics && <TeamStatus mechanics={mechanics} />}
-    {editing && <TeamEditor job={editing} close={() => { setEditing(null); loadRows(); }}
-      save={() => { setEditing(null); setMsg('Mechanics updated.'); refreshJobs(); }} />}
-    <form className="toolbar" onSubmit={e => { e.preventDefault(); loadRows(); }}>
-      <input type="search" className="grow" aria-label="Search jobs" placeholder="Search by email, vehicle, plate, service or job ID..." value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })} />
-      <button className="btn"><i className="fa-solid fa-magnifying-glass" /> Search</button>
-    </form>
-    <div className="status-pills" aria-label="Filter by status">
-      {[['', 'All active'], ...STATUSES.map(s => [s, s]), ['Cancelled', 'Cancelled']].map(([value, label]) =>
-        <button key={label} type="button" className="chip" data-status={value || undefined} aria-pressed={filter.status === value}
-          onClick={() => setFilter({ ...filter, status: value })}>{label}</button>)}
+    {editing && <TeamEditor job={editing} saved={() => toast('Mechanics updated.')} onClose={() => { setEditing(null); loadRows(); loadTeam(); }} />}
+    <div className="toolbar">
+      <Chips small label="Show" value={status} onChange={v => setStage(v || '')}
+        options={[{ value: '', label: 'All' }, ...STATUSES, 'Cancelled']} />
     </div>
-
-    {!rows && <p className="muted">Loading jobs...</p>}
-    {rows?.length === 0 && <div className="card empty-state"><i className="fa-solid fa-clipboard-list" /><h3>No jobs found</h3><p className="muted">Try another status or search.</p></div>}
-    <div className="job-board">
-      {rows?.map(b => {
+    {!rows && <Loading />}
+    {rows?.length === 0 && <Empty title="No jobs found"><p className="muted">Try another stage or search.</p></Empty>}
+    {rows?.length > 0 && <div className="table-wrap"><table className="table jobs">
+      <thead><tr><th>Plate</th><th>Vehicle</th><th>Work</th><th>Appointment</th><th>Mechanics</th><th className="num">Total</th><th>Stage</th><th /></tr></thead>
+      <tbody>{rows.map(b => {
         const open = tab => setSheet({ job: b, tab });
-        return <article key={b.id} className="job-tile" data-status={b.status}>
-          <div className="job-tile-top"><span className="mono small muted">#INV-{b.id}</span><StatusBadge status={b.status} /></div>
-          <div>
-            <h3><button className="job-open" onClick={() => open('overview')}>{vehicleName(b)}</button></h3>
-            <p className="muted small">{[b.vehicles?.plate_no, `${b.vehicle_mileage} km`].filter(Boolean).join(' · ')}</p>
-          </div>
-          <ul className="job-facts">
-            <li><i className="fa-regular fa-user" /> <span>{b.profiles?.name || b.profiles?.email}</span></li>
-            <li><i className="fa-regular fa-calendar" /> <span>{fmtDate(b.booking_date)} · {b.booking_time}</span></li>
-            <li><i className="fa-solid fa-wrench" /> <span>{b.items.map(item => item.service_name).join(', ')}</span></li>
-            {b.parts.length > 0 && <li><i className="fa-solid fa-box-open" /> <span>{b.parts.reduce((n, p) => n + p.quantity, 0)} parts · {money(b.partsTotal)}</span></li>}
-            <li><i className="fa-solid fa-user-gear" /> {b.team.length ? <span>{b.team.join(', ')}</span> : <span className="muted">Unassigned</span>}</li>
-          </ul>
-          <div className="job-tile-total"><strong className="mono">{money(b.price)}</strong><PaidBadge job={b} /></div>
-          <div className="job-tile-actions">
-            {['Completed', 'Cancelled'].includes(b.status) ? <span className="grow" /> :
-              <Select aria-label={`Change status of job ${b.id}`} value="" placeholder="Change status"
-                onChange={s => setStatus(b.id, s)} options={STATUSES.filter(s => s !== b.status)} />}
-            <button className="btn-sm icon-only" title="Parts" aria-label={`Parts for job ${b.id}`} onClick={() => open('parts')}><i className="fa-solid fa-box-open" /></button>
-            {b.status !== 'Cancelled' && <button className="btn-sm icon-only" title="Update customer" aria-label={`Send customer update for job ${b.id}`} onClick={() => open('updates')}><i className="fa-solid fa-bell" /></button>}
-            <RowMenu label={`Actions for job ${b.id}`}>
-              {!b.paid_at && b.status !== 'Cancelled' &&
-                <button role="menuitem" onClick={() => markPaid(b)}><i className="fa-solid fa-money-bill" /> Mark as paid</button>}
-              {!['Completed', 'Cancelled', 'Ready for Pickup'].includes(b.status) &&
-                <button role="menuitem" onClick={() => setEditing(b)}><i className="fa-solid fa-user-gear" /> {b.team.length ? 'Edit mechanics' : 'Assign mechanics'}</button>}
-              {profile.role === 'admin' && <button role="menuitem" onClick={() => navigate('/inventory?job=' + b.id)}>
-                <i className="fa-solid fa-boxes-stacked" /> Inventory for job</button>}
-              <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`)}><i className="fa-solid fa-file-pdf" /> Download invoice</button>
-            </RowMenu>
-          </div>
-        </article>;
-      })}
-    </div>
+        const done = ['Completed', 'Cancelled'].includes(b.status);
+        return <tr key={b.id} data-link onClick={() => open('overview')}>
+          <td><Plate no={b.vehicles?.plate_no} id={rows.length <= 40 && b.id} /></td>
+          <td><button className="link plain">{vehicleName(b)}</button><span className="muted">{b.profiles?.name || b.profiles?.email}</span></td>
+          <td>{b.items.map(item => item.service_name).join(', ')}{b.parts.length > 0 && <span className="muted">and {b.parts.map(p => p.name).join(', ')}</span>}</td>
+          <td>{fmtDate(b.booking_date)}<span className="muted">{b.booking_time}</span></td>
+          <td>{b.team.join(', ') || <span className="muted">Nobody yet</span>}</td>
+          <td className="num">{money(b.price)}<span className={b.paid_at ? 'muted' : 'owed'}>{b.paid_at ? 'Paid' : b.status !== 'Cancelled' && 'Unpaid'}</span></td>
+          <td onClick={e => done || e.stopPropagation()}>{done ? <StatusBadge status={b.status} noShow={b.noShow} />
+            : <Select small aria-label={`Stage of job ${b.id}`} value={b.status} onChange={s => s !== b.status && setStatus(b.id, s)} options={STATUSES} />}</td>
+          <td className="end" onClick={e => e.stopPropagation()}><Menu label={`Actions for job ${b.id}`}>
+            <button role="menuitem" onClick={() => open('parts')}>Parts</button>
+            {b.status !== 'Cancelled' && <button role="menuitem" onClick={() => open('updates')}>Update customer</button>}
+            {!b.paid_at && b.status !== 'Cancelled' && <button role="menuitem" onClick={() => markPaid(b)}>Mark as paid</button>}
+            {!done && b.status !== 'Ready for Pickup' && <button role="menuitem" onClick={() => setEditing(b)}>{b.team.length ? 'Change mechanics' : 'Assign mechanics'}</button>}
+            {profile.role === 'admin' && <button role="menuitem" onClick={() => glide(() => navigate('/inventory?job=' + b.id))}>Inventory for this job</button>}
+            <button role="menuitem" onClick={() => download(`/bookings/${b.id}/invoice`, `TorquePoint-Invoice-${b.id}.pdf`).catch(fail)}>Download invoice</button>
+          </Menu></td>
+        </tr>;
+      })}</tbody>
+    </table></div>}
   </>;
+}
+
+function ServiceForm({ service: s, saved, onClose }) {
+  return <FormSheet title={s ? 'Edit service' : 'Add service'} submit={s ? 'Save changes' : 'Add service'} onClose={onClose}
+    onSubmit={async body => { await api(s ? `/admin/services/${s.id}` : '/admin/services', { method: s ? 'PATCH' : 'POST', body }); saved(s ? 'Service updated.' : 'Service added.'); }}>
+    <Field label="Service name"><input name="service_name" required maxLength={100} defaultValue={s?.service_name} /></Field>
+    <Field label="Vehicle model" hint="Leave empty for every vehicle."><input name="model" maxLength={60} defaultValue={s?.model || ''} placeholder="Corolla" /></Field>
+    <div className="two">
+      <Field label="Price (Rs)"><input name="price" type="number" min="0.01" step="0.01" required defaultValue={s?.price} /></Field>
+      <Field label="Time it takes"><input name="est_time" required maxLength={40} defaultValue={s?.est_time} placeholder="2 Hours" /></Field>
+    </div>
+    <Field label="Description"><input name="description" maxLength={300} defaultValue={s?.description || ''} /></Field>
+  </FormSheet>;
 }
 
 export function AdminServices() {
-  const [list, setList] = useState([]);
+  const [list, setList] = useState(null);
   const [search, setSearch] = useState('');
   const [model, setModel] = useState('');
   const [sort, setSort] = useState('name');
-  const models = [...new Set(list.map(s => s.model).filter(Boolean))].sort();
-  const visible = list.filter(s => (!model || (s.model || '*') === model) &&
-    [s.service_name, s.description, s.model, s.category].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
-    .sort((a, b) => (sort === 'price' ? a.price - b.price : 0) ||
-      a.service_name.localeCompare(b.service_name) || (a.model || '').localeCompare(b.model || ''));
-  const [toast, setMsg] = useMsg();
-  const load = () => api('/admin/services').then(setList).catch(e => setMsg(e.message));
+  const [editing, setEditing] = useState(null); // {} = new
+  const load = () => api('/admin/services').then(setList).catch(fail);
   useEffect(() => { load(); }, []);
+  const all = list || [], q = search.trim().toLowerCase();
+  const models = [...new Set(all.map(s => s.model).filter(Boolean))].sort();
+  const visible = all.filter(s => (!model || (s.model || '*') === model) && [s.service_name, s.description, s.model, s.category].some(value => value?.toLowerCase().includes(q)))
+    .sort((a, b) => (sort === 'price' ? a.price - b.price : 0) || a.service_name.localeCompare(b.service_name) || (a.model || '').localeCompare(b.model || ''));
 
-  const [editing, setEditing] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const editor = useRef(null);
-
-  function openEditor(service) {
-    setEditing(service);
-    editor.current.open = true;
-    editor.current.scrollIntoView({ block: 'center' });
-  }
-  function closeEditor() {
-    setEditing(null);
-    editor.current.open = false;
-  }
-  async function save(e) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    setSaving(true);
-    try {
-      await api(editing ? `/admin/services/${editing.id}` : '/admin/services', {
-        method: editing ? 'PATCH' : 'POST', body: Object.fromEntries(new FormData(form)),
-      });
-      form.reset();
-      setMsg(editing ? 'Service updated.' : 'Service added.');
-      closeEditor();
-      load();
-    } catch (err) { setMsg(err.message); }
-    finally { setSaving(false); }
-  }
   async function remove(s) {
-    if (!await ask({ title: 'Delete service?', message: `"${s.service_name}" will be removed. Existing bookings keep their price.`, confirm: 'Delete', danger: true })) return;
-    try { await api(`/admin/services/${s.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
+    if (!await ask({ title: 'Delete service?', message: `“${s.service_name}” is removed. Existing bookings keep their price.`, confirm: 'Delete', danger: true })) return;
+    try { await api(`/admin/services/${s.id}`, { method: 'DELETE' }); toast('Service deleted.'); load(); } catch (e) { fail(e); }
   }
 
   return <>
-    {toast}
-    <h1>Service Packages & Pricing</h1>
-    <details ref={editor} className="new-service" onToggle={e => { if (!e.currentTarget.open) setEditing(null); }}>
-      <summary className="btn">{editing ? 'Edit service' : '+ Add service'}</summary>
-      <form key={editing?.id || 'new'} className="card form-grid" onSubmit={save}>
-        <label>Vehicle Model <span className="muted small">(blank = all vehicles)</span>
-          <input name="model" maxLength={60} defaultValue={editing?.model || ''} placeholder="e.g., Corolla" /></label>
-        <label>Service Name<input name="service_name" required maxLength={100} defaultValue={editing?.service_name} placeholder="e.g., AC Service" /></label>
-        <label>Price (Rs.)<input name="price" type="number" min="0.01" step="0.01" required defaultValue={editing?.price} placeholder="e.g., 7500" /></label>
-        <label>Est. Time<input name="est_time" required maxLength={40} defaultValue={editing?.est_time} placeholder="e.g., 2 Hours" /></label>
-        <label className="span2">Description<input name="description" maxLength={300} defaultValue={editing?.description || ''} placeholder="Brief description of service" /></label>
-        <div className="row">
-          <button className="btn" disabled={saving}>{editing ? 'Save changes' : 'Add service'}</button>
-          <button type="button" className="btn btn-outline" disabled={saving} onClick={closeEditor}>Cancel</button>
-        </div>
-      </form>
-    </details>
+    {editing && <ServiceForm service={editing.id && editing} saved={msg => { toast(msg); load(); }} onClose={() => setEditing(null)} />}
+    <PageHead title="Services" sub="A price for one model replaces the general price for that model."><button className="btn primary" onClick={() => setEditing({})}>Add service</button></PageHead>
     <div className="toolbar">
-      <input type="search" className="grow" aria-label="Search services" placeholder="Search services, models or categories" value={search} onChange={e => setSearch(e.target.value)} />
+      <SearchBox placeholder="Service, model or category" value={search} onChange={setSearch} />
       <Select searchable aria-label="Vehicle model" value={model} onChange={setModel}
-        options={[{ value: '', label: 'All packages' }, { value: '*', label: 'All vehicles (default)' }, ...models]} />
-      <Select aria-label="Sort services" value={sort} onChange={setSort}
-        options={[{ value: 'name', label: 'Service A-Z' }, { value: 'price', label: 'Lowest price first' }]} />
+        options={[{ value: '', label: 'Any model' }, { value: '*', label: 'General prices' }, ...models]} />
+      <Select aria-label="Sort services" value={sort} onChange={setSort} options={[{ value: 'name', label: 'Name A to Z' }, { value: 'price', label: 'Lowest price first' }]} />
     </div>
-    <p className="muted small">{visible.length} of {list.length} packages. Model prices override matching general services. Customers see packages filtered by vehicle type and fuel.</p>
-    <div className="table-card">
-      <table className="data-table">
-        <thead><tr><th>Applies To</th><th>Service</th><th>Description</th><th>Price</th><th>Time</th><th /></tr></thead>
-        <tbody>
-          {!visible.length && <tr><td colSpan={6} className="center muted">No matching services.</td></tr>}
-          {visible.map(s => (
-          <tr key={s.id}>
-            <td>{s.model || <span className="muted">All vehicles</span>}</td><td>{s.service_name}<div className="muted small">{s.category}</div></td>
-            <td className="muted small">{s.description}</td><td className="mono">{money(s.price)}</td><td>{s.est_time}</td>
-            <td className="row-actions"><RowMenu label={`Actions for ${s.service_name}`}>
-              <button role="menuitem" disabled={saving} onClick={() => openEditor(s)}><i className="fa-solid fa-pen" /> Edit</button>
-              <button role="menuitem" className="danger" onClick={() => remove(s)}><i className="fa-solid fa-trash" /> Delete</button>
-            </RowMenu></td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    {!list ? <Loading /> : !visible.length ? <Empty title={all.length ? 'No service matches that' : 'No services yet'} /> : <div className="table-wrap"><table className="table">
+      <thead><tr><th>Service</th><th>For</th><th>Description</th><th>Time</th><th className="num">Price</th><th /></tr></thead>
+      <tbody>{visible.map(s => <tr key={s.id}>
+        <td><strong>{s.service_name}</strong><span className="muted">{s.category}</span></td>
+        <td>{s.model || 'Every vehicle'}</td><td className="muted">{s.description}</td><td>{s.est_time}</td><td className="num">{money(s.price)}</td>
+        <td className="end"><Menu label={`Actions for ${s.service_name}`}>
+          <button role="menuitem" onClick={() => setEditing(s)}>Edit</button>
+          <button role="menuitem" className="danger" onClick={() => remove(s)}>Delete</button>
+        </Menu></td>
+      </tr>)}</tbody>
+    </table></div>}
+    {visible.length > 0 && <p className="muted small">{visible.length} of {all.length} services.</p>}
   </>;
 }
 
-export function AdminMechanics() {
+const ROLES = {
+  staff: { label: 'Front desk', hint: 'Job cards, payments, calendar and messages. No revenue, services or staff.' },
+  mechanic: { label: 'Mechanic', hint: 'Can be assigned to jobs. With a login they see their own jobs.' },
+  admin: { label: 'Admin', hint: 'Full access, including services, stock, staff and revenue.' },
+};
+
+// Adds a team member or, with `mechanic`, gives an existing mechanic a login.
+function MemberForm({ mechanic, saved, onClose }) {
+  const [role, setRole] = useState(mechanic ? 'mechanic' : 'staff');
+  const loginOptional = role === 'mechanic' && !mechanic;
+  return <FormSheet title={mechanic ? `Give ${mechanic.name} a login` : 'Add team member'} submit={mechanic ? 'Create login' : 'Add member'} onClose={onClose}
+    onSubmit={async body => saved((await api('/admin/team', { method: 'POST', body: { ...body, role, mechanic_id: mechanic?.id } })).message)}>
+    {!mechanic && <Seg wide label="Role" value={role} onChange={setRole} options={Object.entries(ROLES).map(([value, r]) => ({ value, label: r.label }))} />}
+    <p className="muted small">{mechanic ? 'They sign in here and see only their own jobs.' : ROLES[role].hint}</p>
+    {!mechanic && <Field label="Full name"><input name="name" required maxLength={100} /></Field>}
+    <div className="two">
+      <Field label="Email" optional={loginOptional}><input name="email" type="email" required={!loginOptional} maxLength={254} /></Field>
+      <Field label="Phone" optional><input name="phone" type="tel" maxLength={30} /></Field>
+    </div>
+    <Field label="Password" optional={loginOptional} hint={loginOptional ? 'Leave email and password empty for a mechanic who will not sign in.'
+      : 'At least 6 characters. If the email already has a customer account, they keep their own password.'}>
+      <Password name="password" minLength={6} required={!loginOptional} autoComplete="new-password" />
+    </Field>
+  </FormSheet>;
+}
+
+export function AdminTeam() {
   const { profile } = useAuth();
-  const [data, setData] = useState({ mechanics: [], customers: [], admins: [], staff: [] });
-  const [toast, setMsg] = useMsg();
-  const load = () => api('/admin/mechanics').then(setData).catch(e => setMsg(e.message));
+  const [data, setData] = useState(null);
+  const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(null); // {} = new member, { mechanic } = give that mechanic a login
+  const [editing, setEditing] = useState(null);
+  const load = () => api('/admin/mechanics').then(setData).catch(fail);
   useEffect(() => { load(); }, []);
 
-  const submit = (path) => async e => {
-    e.preventDefault();
-    const form = e.target;
-    try { const r = await api(path, { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.reset(); setMsg(r.message || 'Saved.'); load(); }
-    catch (err) { setMsg(err.message); }
-  };
-  async function removeAdmin(a) {
-    if (!await ask({ title: 'Remove admin access?', message: `${a.email} becomes a normal customer account.`, confirm: 'Remove', danger: true })) return;
-    try { setMsg((await api(`/admin/admins/${a.id}`, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
-  }
+  const members = data ? [
+    ...data.admins.map(p => ({ key: p.id, role: 'admin', name: p.name, email: p.email, phone: p.phone, user: p })),
+    ...data.staff.map(p => ({ key: p.id, role: 'staff', name: p.name, email: p.email, phone: p.phone, user: p })),
+    ...data.mechanics.map(m => {
+      const p = m.profiles?.[0];
+      return { key: 'm' + m.id, role: 'mechanic', name: m.name, email: p?.email, phone: p?.phone, user: p, mechanic: m };
+    }),
+  ] : [];
+  const q = search.trim().toLowerCase();
+  const visible = members.filter(m => (!filter || m.role === filter) && [m.name, m.email, m.phone].some(v => v?.toLowerCase().includes(q)));
 
-  async function editStaff(st) {
-    const v = await ask({ title: 'Edit staff', message: st.email, fields: [{ name: 'name', label: 'Name', value: st.name }, { name: 'phone', label: 'Phone', value: st.phone }] });
-    if (!v) return;
-    const { name, phone } = v;
-    try { setMsg((await api(`/admin/staff/${st.id}`, { method: 'PATCH', body: { name, phone } })).message); load(); } catch (err) { setMsg(err.message); }
+  async function run(request) {
+    try { toast((await request).message); load(); } catch (e) { fail(e); }
   }
-
-  async function del(path, question) {
-    if (!await ask({ title: 'Are you sure?', message: question, confirm: 'Remove', danger: true })) return;
-    try { setMsg((await api(path, { method: 'DELETE' })).message); load(); } catch (err) { setMsg(err.message); }
+  async function removeLogin(m) {
+    if (await ask({ title: 'Remove login?', message: `${m.email} can no longer sign in. ${m.name} stays on the mechanic list.`, confirm: 'Remove login', danger: true }))
+      run(api(`/admin/mechanics/access/${m.user.id}`, { method: 'DELETE' }));
+  }
+  async function remove(m) {
+    const [path, message] = m.mechanic
+      ? [`/admin/mechanics/${m.mechanic.id}`, `${m.name} is taken off the mechanic list.${m.user ? ' Their login becomes a customer account.' : ''}`]
+      : [`/admin/${m.role === 'admin' ? 'admins' : 'staff'}/${m.user.id}`, `${m.email} loses ${ROLES[m.role].label.toLowerCase()} access and becomes a customer account.`];
+    if (await ask({ title: `Remove ${m.name || m.email}?`, message, confirm: 'Remove', danger: true })) run(api(path, { method: 'DELETE' }));
   }
 
   return <>
-    {toast}
-    <h1>Staff & Mechanics</h1>
-    <form className="card row" onSubmit={submit('/admin/mechanics')}>
-      <input name="name" className="grow" required placeholder="New mechanic's full name..." />
-      <button className="btn"><i className="fa-solid fa-plus" /> Add Mechanic</button>
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/mechanics/grant')}>
-      <h3>Grant Mechanic Portal Access</h3>
-      <p className="muted small">The mechanic first registers a normal account; then link it to their mechanic profile here.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <Select name="mechanic_id" required className="grow" placeholder="Mechanic profile"
-          options={data.mechanics.map(m => ({ value: m.id, label: m.name }))} />
-        <button className="btn"><i className="fa-solid fa-key" /> Grant Access</button>
-      </div>
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/admins')}>
-      <h3>Admins</h3>
-      <p className="muted small">Promote a registered customer account to admin. They sign in to this admin site with their own password.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <button className="btn" onClick={async e => { e.preventDefault(); const f = e.currentTarget.form; if (f.reportValidity() && await ask({ title: 'Make admin?', message: 'This user gets full admin access.', confirm: 'Make admin', icon: 'fa-user-shield' })) f.requestSubmit(); }}><i className="fa-solid fa-user-shield" /> Make Admin</button>
-      </div>
-      {data.admins.map(a => (
-        <div key={a.id} className="row between list-row">
-          <span><i className="fa-solid fa-user-shield muted" /> {a.email}{a.name ? <span className="muted small"> ({a.name})</span> : ''}</span>
-          {a.id === profile.id ? <span className="muted small">You</span> :
-            <button type="button" className="btn-sm danger" onClick={() => removeAdmin(a)} title="Remove admin access" aria-label="Remove admin access"><i className="fa-solid fa-user-minus" /></button>}
-        </div>
-      ))}
-    </form>
-    <form className="card stack" onSubmit={submit('/admin/staff')}>
-      <h3>Front-desk Staff</h3>
-      <p className="muted small">Staff sign in here with their own account and can manage job cards, payments, the calendar and messages. They cannot see revenue, services or this page.</p>
-      <div className="row">
-        <Select searchable name="user_id" required className="grow" placeholder="Select user"
-          options={data.customers.map(c => ({ value: c.id, label: c.email + (c.name ? ` (${c.name})` : '') }))} />
-        <input name="name" maxLength={100} placeholder="Full name (optional)" />
-        <input name="phone" type="tel" maxLength={30} placeholder="Phone (optional)" />
-        <button className="btn"><i className="fa-solid fa-id-badge" /> Add Staff</button>
-      </div>
-      {data.staff.length === 0 && <p className="muted small">No staff yet.</p>}
-      {data.staff.map(st => (
-        <div key={st.id} className="row between list-row">
-          <span><i className="fa-solid fa-id-badge muted" /> {st.name || st.email}
-            <span className="muted small"> {st.name ? st.email : ''}{st.phone ? ` · ${st.phone}` : ''}</span></span>
-          <span className="row">
-            <button type="button" className="btn-sm icon-only" onClick={() => editStaff(st)} title="Edit details" aria-label={`Edit ${st.email}`}><i className="fa-solid fa-pen" /></button>
-            <button type="button" className="btn-sm danger icon-only" onClick={() => del(`/admin/staff/${st.id}`, `Remove staff access from ${st.email}? They become a normal customer account.`)} title="Remove staff access" aria-label={`Remove staff access from ${st.email}`}><i className="fa-solid fa-user-minus" /></button>
-          </span>
-        </div>
-      ))}
-    </form>
-    <div className="table-card">
-      <table className="data-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Login</th><th>Status</th><th></th></tr></thead>
-        <tbody>{data.mechanics.map(m => (
-          <tr key={m.id}>
-            <td className="mono">#{m.id}</td><td>{m.name}</td>
-            <td className="muted small">{m.profiles?.length ? m.profiles.map(p => (
-              <div key={p.id}>{p.email} <button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/access/${p.id}`, `Remove mechanic portal access from ${p.email}?`)} title="Revoke portal access" aria-label="Revoke portal access"><i className="fa-solid fa-user-slash" /></button></div>
-            )) : 'No login yet'}</td>
-            <td><span className={'badge ' + (m.is_available ? 'badge-success' : 'badge-warning')}>{m.is_available ? 'Available' : 'Busy'}</span></td>
-            <td><button type="button" className="btn-sm danger" onClick={() => del(`/admin/mechanics/${m.id}`, `Remove mechanic ${m.name}? Their login (if any) becomes a customer account.`)} title="Remove mechanic" aria-label="Remove mechanic"><i className="fa-solid fa-trash" /></button></td>
-          </tr>
-        ))}</tbody>
-      </table>
+    {adding && <MemberForm mechanic={adding.mechanic} saved={msg => { toast(msg); load(); }} onClose={() => setAdding(null)} />}
+    {editing && <FormSheet title="Edit details" sub={editing.email} onClose={() => setEditing(null)}
+      onSubmit={async body => { toast((await api(`/admin/team/${editing.user.id}`, { method: 'PATCH', body })).message); load(); }}>
+      <Field label="Full name"><input name="name" maxLength={100} defaultValue={editing.name || ''} /></Field>
+      <Field label="Phone"><input name="phone" type="tel" maxLength={30} defaultValue={editing.phone || ''} /></Field>
+    </FormSheet>}
+    <PageHead title="Staff"><button className="btn primary" onClick={() => setAdding({})}>Add member</button></PageHead>
+    <div className="toolbar">
+      <Chips small label="Show" value={filter} onChange={v => setFilter(v || '')}
+        options={[['', 'Everyone'], ...Object.entries(ROLES).map(([key, r]) => [key, r.label])].map(([value, label]) => ({ value, label, hint: members.filter(m => !value || m.role === value).length }))} />
+      <SearchBox placeholder="Name, email or phone" value={search} onChange={setSearch} />
     </div>
+    {!data ? <Loading /> : !visible.length ? <Empty title="Nobody matches that" /> : <div className="table-wrap"><table className="table">
+      <thead><tr><th>Name</th><th>Role</th><th>Phone</th><th>Now</th><th /></tr></thead>
+      <tbody>{visible.map(m => {
+        const you = m.user?.id === profile.id;
+        return <tr key={m.key}>
+          <td><strong>{m.name || m.email}</strong>{you && ' (you)'}<span className="muted">{!m.email ? 'No login' : m.name && m.email}</span></td>
+          <td>{ROLES[m.role].label}</td>
+          <td>{m.phone}</td>
+          <td>{m.mechanic && <Badge tone={m.mechanic.is_available ? 'go' : 'soon'}>{m.mechanic.is_available ? 'Free' : 'On a job'}</Badge>}</td>
+          <td className="end"><Menu label={`Actions for ${m.name || m.email}`}>
+            {m.user && <button role="menuitem" onClick={() => setEditing(m)}>Edit details</button>}
+            {m.mechanic && !m.user && <button role="menuitem" onClick={() => setAdding({ mechanic: m.mechanic })}>Give a login</button>}
+            {m.mechanic && m.user && <button role="menuitem" onClick={() => removeLogin(m)}>Remove login</button>}
+            {!you && <button role="menuitem" className="danger" onClick={() => remove(m)}>Remove from team</button>}
+          </Menu></td>
+        </tr>;
+      })}</tbody>
+    </table></div>}
   </>;
 }
 
 export function AdminCalendar() {
-  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const today = localDate();
+  const [month, setMonth] = useState(today.slice(0, 7));
   const [data, setData] = useState({ bookings: [], blocked: [] });
-  const [form, setForm] = useState({ date: '', reason: '' });
-  const [toast, setMsg] = useMsg();
-  const reasonRef = useRef();
-  const load = () => api('/admin/calendar?month=' + month).then(setData).catch(e => setMsg(e.message));
+  const [date, setDate] = useState(today);
+  const [reason, setReason] = useState('');
+  const load = () => api('/admin/calendar?month=' + month).then(setData).catch(fail);
   useEffect(() => { load(); }, [month]);
 
-  const blocked = Object.fromEntries(data.blocked.map(b => [b.date, b]));
+  const closed = Object.fromEntries(data.blocked.map(b => [b.date, b]));
   const byDay = {};
   for (const b of data.bookings) (byDay[b.booking_date] ??= []).push(b);
-  const today = localDate();
 
-  async function block(e) {
+  async function close(e) {
     e.preventDefault();
-    try { await api('/admin/blocked', { method: 'POST', body: form }); setForm({ date: '', reason: '' }); load(); } catch (err) { setMsg(err.message); }
+    try { await api('/admin/blocked', { method: 'POST', body: { date, reason } }); setReason(''); toast(`${fmtDate(date)} is closed.`); load(); } catch (err) { fail(err); }
   }
-  async function unblock(b) {
-    if (!await ask({ title: 'Unblock date?', message: `${fmtDate(b.date)} will be open for bookings again.`, confirm: 'Unblock', icon: 'fa-calendar-check' })) return;
-    try { await api(`/admin/blocked/${b.id}`, { method: 'DELETE' }); load(); } catch (err) { setMsg(err.message); }
+  async function reopen(b) {
+    if (!await ask({ title: `Reopen ${fmtDate(b.date)}?`, message: 'Customers can book this day again.', confirm: 'Reopen' })) return;
+    try { await api(`/admin/blocked/${b.id}`, { method: 'DELETE' }); toast(`${fmtDate(b.date)} is open again.`); load(); } catch (err) { fail(err); }
   }
 
   return <>
-    {toast}
-    <h1>Manage Garage Calendar</h1>
-    <div className="book-layout admin-cal">
-      <MonthCalendar month={month} setMonth={setMonth} dayProps={d => ({
-        className: [d < today && 'past', blocked[d] && 'blocked'].filter(Boolean).join(' '),
-        onClick: () => { if (!blocked[d]) { setForm(f => ({ ...f, date: d })); reasonRef.current?.focus(); } },
-        children: <>
-          {blocked[d] && <div className="tag">{blocked[d].reason}</div>}
-          {byDay[d]?.map(b => <div key={b.id} className="inv-badge" title={`${b.booking_time} · ${b.status}`}>#INV-{b.id}</div>)}
-        </>,
-      })} />
+    <PageHead title="Calendar" />
+    <div className="cal-page">
+      <section className="panel"><Calendar month={month} onMonth={setMonth} day={d => ({
+        className: (d === date ? 'on' : '') + (d < today ? ' past' : '') + (closed[d] ? ' closed' : ''), 'aria-pressed': d === date, onClick: () => setDate(d),
+        extra: <small>{closed[d]?.reason || (byDay[d] && `${byDay[d].length} booked`)}</small>,
+      })} /></section>
       <div>
-        <form className="card stack" onSubmit={block}>
-          <h3>Block a Date</h3>
-          <label>Date to Block<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
-          <label>Reason<input ref={reasonRef} placeholder="e.g., Poya Day" value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
-          <button className="btn danger-bg"><i className="fa-solid fa-ban" /> Block Date</button>
-        </form>
-        <div className="card">
-          <h3>Blocked Dates</h3>
-          {data.blocked.length === 0 && <p className="muted">No dates blocked.</p>}
-          {data.blocked.map(b => (
-            <div key={b.id} className="row between list-row">
-              <span className="mono danger small">{fmtDate(b.date)}</span><span className="muted small grow">{b.reason}</span>
-              <button className="btn-sm danger" onClick={() => unblock(b)} aria-label="Unblock"><i className="fa-solid fa-trash" /></button>
-            </div>
-          ))}
-        </div>
+        <section>
+          <h2>{fmtDate(date)}</h2>
+          {date.slice(0, 7) === month && (byDay[date]
+            ? <ul className="lines">{byDay[date].map(b => <li key={b.id} className="line"><span>Job {b.id}<span className="muted small line-sub">{b.booking_time}</span></span><StatusBadge status={b.status} /></li>)}</ul>
+            : <p className="muted">No bookings.</p>)}
+          {closed[date] ? <p className="row between"><span>Closed: {closed[date].reason}</span><button className="btn" onClick={() => reopen(closed[date])}>Reopen</button></p> :
+            <form className="stack" onSubmit={close}>
+              <Field label="Reason to close this day"><input maxLength={100} value={reason} placeholder="Poya day" onChange={e => setReason(e.target.value)} /></Field>
+              <div><button className="btn">Close this day</button></div>
+            </form>}
+        </section>
+        <section>
+          <h2>Closed days</h2>
+          {!data.blocked.length && <p className="muted">None.</p>}
+          <ul className="lines">{data.blocked.map(b => <li key={b.id} className="line"><span>{fmtDate(b.date)}<span className="muted small line-sub">{b.reason}</span></span><button className="link" onClick={() => reopen(b)}>Reopen</button></li>)}</ul>
+        </section>
       </div>
     </div>
   </>;
 }
 
 export function AdminChat() {
-  const [sessions, setSessions] = useState([]);
+  const [sessions, setSessions] = useState(null);
   const [active, setActive] = useState(null);
   const [chat, setChat] = useState(null);
   const [text, setText] = useState('');
-  const [toast, setMsg] = useMsg();
   const lastId = useRef(0), log = useRef(), activeRef = useRef(null);
   activeRef.current = active;
 
@@ -527,63 +396,56 @@ export function AdminChat() {
       if (data.id !== activeRef.current) return; // user switched conversation mid-request
       setChat(c => ({ ...data, messages: [...(c?.id === data.id ? c.messages : []), ...data.messages] }));
       if (data.messages.length) {
+        const first = !lastId.current;
         lastId.current = data.messages.at(-1).id;
-        setTimeout(() => log.current && (log.current.scrollTop = log.current.scrollHeight));
+        setTimeout(() => log.current?.scrollTo({ top: log.current.scrollHeight, behavior: first ? 'instant' : 'smooth' }));
       }
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { fail(e); }
   }, 2500, [active]);
 
   const open = id => { lastId.current = 0; setChat(null); setActive(id); };
   async function send(e) {
     e.preventDefault();
     if (!text.trim()) return;
-    try { await api(`/admin/chats/${active}`, { method: 'POST', body: { message: text } }); setText(''); } catch (err) { setMsg(err.message); }
+    try { await api(`/admin/chats/${active}`, { method: 'POST', body: { message: text } }); setText(''); } catch (err) { fail(err); }
   }
   async function setStatus(status) {
-    try { await api(`/admin/chats/${active}`, { method: 'PATCH', body: { status } }); setChat(c => ({ ...c, status })); } catch (err) { setMsg(err.message); }
+    try { await api(`/admin/chats/${active}`, { method: 'PATCH', body: { status } }); setChat(c => ({ ...c, status })); } catch (err) { fail(err); }
   }
   async function remove() {
-    if (!await ask({ title: 'Delete conversation?', message: 'This conversation and all its messages will be deleted.', confirm: 'Delete', danger: true })) return;
-    try { await api(`/admin/chats/${active}`, { method: 'DELETE' }); setActive(null); setChat(null); } catch (err) { setMsg(err.message); }
+    if (!await ask({ title: 'Delete conversation?', message: 'This conversation and all its messages are deleted for good.', confirm: 'Delete', danger: true })) return;
+    try { await api(`/admin/chats/${active}`, { method: 'DELETE' }); setActive(null); setChat(null); } catch (err) { fail(err); }
   }
 
   return <>
-    {toast}
-    <h1>Customer Messages</h1>
-    <div className="chat-admin">
-      <div className="card chat-list">
-        {sessions.length === 0 && <p className="muted">No conversations yet.</p>}
-        {sessions.map(s => (
-          <button key={s.id} className={'chat-item' + (s.id === active ? ' active' : '')} onClick={() => open(s.id)}>
-            <div className="row between">
-              <strong>{s.online && <span className="mech-dot on" />}{s.first_name} {s.last_name}</strong>
-              {s.unread > 0 && <span className="badge badge-danger">{s.unread}</span>}
+    <PageHead title="Messages" />
+    {!sessions ? <Loading /> : !sessions.length ? <Empty title="No conversations yet"><p className="muted">They appear here when a customer starts a chat on the customer site.</p></Empty> :
+      <div className="chat">
+        <ul className="chat-list">
+          {sessions.map(s => <li key={s.id}><button aria-current={s.id === active || undefined} onClick={() => open(s.id)}>
+            <span className="row between"><strong>{s.first_name} {s.last_name}</strong>{s.unread > 0 ? <Badge tone="soon">{s.unread} new</Badge> : s.status === 'closed' && <Badge>Closed</Badge>}</span>
+            <span className="chat-last">{s.last_message}</span>
+            <small>{s.online ? 'Online now' : fmtTime(s.last_activity)}</small>
+          </button></li>)}
+        </ul>
+        <section className="chat-main">
+          {!chat ? (active ? <Loading /> : <p className="muted">Pick a conversation to read and reply.</p>) : <>
+            <header className="row between">
+              <div><strong>{chat.first_name} {chat.last_name}</strong><span className="muted small line-sub">{chat.email}, {chat.online ? 'online' : 'offline'}</span></div>
+              <div className="row">
+                <button className="btn small" onClick={() => setStatus(chat.status === 'open' ? 'closed' : 'open')}>{chat.status === 'open' ? 'Close chat' : 'Reopen chat'}</button>
+                <button className="btn small" onClick={remove}>Delete</button>
+              </div>
+            </header>
+            <div className="chat-log" ref={log}>
+              {chat.messages.map(m => <p key={m.id} className={m.sender === 'admin' ? 'mine' : ''}>{m.message}<time>{new Date(m.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time></p>)}
             </div>
-            <div className="muted small ellipsis">{s.last_message}</div>
-            <div className="muted small">{s.status === 'closed' ? 'Closed · ' : ''}{new Date(s.last_activity).toLocaleString()}</div>
-          </button>
-        ))}
-      </div>
-      <div className="card chat-main">
-        {!chat ? <p className="muted center">{active ? 'Loading...' : 'Select a conversation.'}</p> : <>
-          <div className="row between chat-head">
-            <div><strong>{chat.first_name} {chat.last_name}</strong> <span className="muted small">{chat.email} · {chat.online ? 'Online' : 'Offline'}</span></div>
-            <div className="row">
-              <button className="btn-sm icon-only" onClick={() => setStatus(chat.status === 'open' ? 'closed' : 'open')}
-                title={chat.status === 'open' ? 'Close chat' : 'Reopen chat'} aria-label={chat.status === 'open' ? 'Close chat' : 'Reopen chat'}>
-                <i className={'fa-solid ' + (chat.status === 'open' ? 'fa-lock' : 'fa-lock-open')} /></button>
-              <button className="btn-sm danger icon-only" onClick={remove} title="Delete chat" aria-label="Delete chat"><i className="fa-solid fa-trash" /></button>
-            </div>
-          </div>
-          <div className="chat-log tall" ref={log}>
-            {chat.messages.map(m => <div key={m.id} className={'msg ' + (m.sender === 'admin' ? 'user' : 'admin')}>{m.message}<time>{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>)}
-          </div>
-          <form className="composer" onSubmit={send}>
-            <input value={text} onChange={e => setText(e.target.value)} placeholder="Type a reply..." maxLength={2000} />
-            <button className="btn" title="Send" aria-label="Send message"><i className="fa-solid fa-paper-plane" /></button>
-          </form>
-        </>}
-      </div>
-    </div>
+            <form className="with-btn" onSubmit={send}>
+              <input className="input" aria-label="Reply" value={text} onChange={e => setText(e.target.value)} placeholder="Write a reply" maxLength={2000} />
+              <button className="btn primary">Send</button>
+            </form>
+          </>}
+        </section>
+      </div>}
   </>;
 }

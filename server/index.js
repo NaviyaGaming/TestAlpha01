@@ -5,11 +5,12 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import {
-  SLOTS, STATUSES, MECHANIC_STATUSES, CANCELLABLE, NEEDS_MECHANIC,
-  dateError, toCsv, clean, monthRange, slotStarted, today,
+  SLOTS, STATUSES, MECHANIC_STATUSES, NEEDS_MECHANIC, MAX_UPCOMING, WALK_IN,
+  dateError, lastBookingDay, realEmail, toCsv, clean, monthRange, slotStarted, today,
 } from './logic.js';
 import { invoicePdf } from './docs.js';
 import { notify } from './email.js';
+import { mountWorkshop, vehicleText } from './workshop.js';
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PORT = 4100, CORS_ORIGINS = '', TRUST_PROXY } = process.env;
 // All "today", slot and dashboard dates are the shop's local time, wherever the API is hosted.
@@ -88,6 +89,13 @@ async function getBooking(id) {
   return b || fail(404, 'Booking not found.');
 }
 
+// A customer can change their own booking; the front desk can change it for them.
+const isDesk = user => ['admin', 'staff'].includes(user.role);
+async function customerBooking(req) {
+  const b = await getBooking(req.params.id);
+  return b.user_id === req.user.id || isDesk(req.user) ? b : fail(404, 'Booking not found.');
+}
+
 // ---------- profile ----------
 app.get('/api/me', auth, (req, res) => res.json(req.user));
 
@@ -117,10 +125,10 @@ function vehicleFields(body) {
 }
 
 // One customer shouldn't save the same plate twice.
-async function checkPlate(userId, plate, id) {
+async function checkPlate(userId, plate, id, where = 'your garage') {
   let q = db.from('vehicles').select('id').eq('user_id', userId).eq('plate_no', plate);
   if (id) q = q.neq('id', id);
-  if (must(await q).length) fail(409, `${plate} is already in your garage.`);
+  if (must(await q).length) fail(409, `${plate} is already in ${where}.`);
 }
 
 app.get('/api/me/vehicles', auth, async (req, res) =>
@@ -154,6 +162,15 @@ app.get('/api/services', auth, async (req, res) => {
   res.json(servicesFor(rows, spec));
 });
 
+// Announcements and promotions for the customer site (PR, migration 009). Public, newest first.
+app.get('/api/announcements', async (req, res) => {
+  const day = today();
+  const { data, error } = await db.from('announcements').select('id, kind, title, body, ends_on')
+    .eq('published', true).lte('starts_on', day).or(`ends_on.is.null,ends_on.gte.${day}`)
+    .order('starts_on', { ascending: false }).limit(3);
+  res.json(error ? [] : data); // [] until 009_hr_pr.sql is run
+});
+
 // Slots taken + blocked dates for one month (YYYY-MM).
 app.get('/api/availability', auth, async (req, res) => {
   const [from, to] = monthRange(req.query.month) || fail(400, 'month must be YYYY-MM');
@@ -163,7 +180,7 @@ app.get('/api/availability', auth, async (req, res) => {
   ])).map(must);
   const taken = {};
   for (const r of rows) (taken[r.booking_date] ??= []).push(r.booking_time);
-  res.json({ taken, blocked, slots: SLOTS });
+  res.json({ taken, blocked, slots: SLOTS, until: lastBookingDay() });
 });
 
 // ---------- customer bookings ----------
@@ -182,40 +199,39 @@ function validateSlot(date, time) {
 }
 
 app.patch('/api/bookings/:id/reschedule', auth, async (req, res) => {
-  const b = await getBooking(req.params.id);
-  if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
+  const b = await customerBooking(req);
   if (b.status !== 'Booked') fail(409, 'Only booked appointments can be rescheduled.');
   const { date, time, previousDate, previousTime } = req.body;
   validateSlot(date, time);
   if (date === b.booking_date && time === b.booking_time) fail(400, 'Choose a different slot.');
   if (previousDate !== b.booking_date || previousTime !== b.booking_time)
-    fail(409, 'Appointment changed. Reopen it from your history.');
+    fail(409, 'This appointment changed. Reopen it and try again.');
   const blocked = must(await db.from('blocked_dates').select('id').eq('date', date));
   if (blocked.length) fail(400, 'The service center is closed that day.');
   const result = await db.from('bookings').update({ booking_date: date, booking_time: time })
-    .eq('id', b.id).eq('user_id', req.user.id).eq('status', 'Booked')
+    .eq('id', b.id).eq('status', 'Booked')
     .eq('booking_date', b.booking_date).eq('booking_time', b.booking_time).select('*, ' + JOB_PARTS).maybeSingle();
   if (result.error?.code === '23505') fail(409, 'That slot was just taken. Choose another.');
-  const updated = must(result) || fail(409, 'Booking changed. Reopen it from your history.');
-  void notify('reschedule', updated, req.user);
+  const updated = must(result) || fail(409, 'This booking changed. Reopen it and try again.');
+  void notify('reschedule', updated, b.profiles);
   res.json(invoiceFor(updated));
 });
 
-app.post('/api/bookings', auth, async (req, res) => {
-  const { service_id, vehicle, vehicle_id, mileage, date, time } = req.body;
+async function createBooking(customer, body) {
+  const { service_id, vehicle, vehicle_id, mileage, date, time } = body;
   const vehicleDetails = clean(vehicle, 250) || fail(400, 'Vehicle details are required.');
-  const spec = { type: clean(req.body.spec?.type, 20), model: clean(req.body.spec?.model, 60), fuel: clean(req.body.spec?.fuel, 20) };
+  const spec = { type: clean(body.spec?.type, 20), model: clean(body.spec?.model, 60), fuel: clean(body.spec?.fuel, 20) };
   const problem = vehicleError(spec);
   if (problem) fail(400, problem);
-  if (!normalizePlate(req.body.spec?.plate)) fail(400, plateHelp);
+  if (!normalizePlate(body.spec?.plate)) fail(400, plateHelp);
   const km = Number(mileage);
   if (mileage === '' || mileage == null || !Number.isSafeInteger(km) || km < 0) fail(400, 'Please enter the current mileage.');
   validateSlot(date, time);
-  const ids = req.body.service_ids ?? [service_id];
+  const ids = body.service_ids ?? [service_id];
   if (!Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0) ||
       new Set(ids).size !== ids.length) fail(400, 'Select one or more distinct services.');
   const [savedRow, blockedRows, packages] = (await Promise.all([
-    vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', req.user.id).maybeSingle() : { data: null },
+    vehicle_id ? db.from('vehicles').select('id, mileage').eq('id', vehicle_id).eq('user_id', customer.id).maybeSingle() : { data: null },
     db.from('blocked_dates').select('id').eq('date', date),
     db.from('service_packages').select('*').in('id', ids),
   ])).map(must);
@@ -227,33 +243,51 @@ app.post('/api/bookings', auth, async (req, res) => {
   if (saved && km < saved.mileage) fail(400, `Mileage cannot be lower than the last recorded ${saved.mileage} km.`);
   const byId = new Map(packages.map(s => [s.id, s]));
   const items = ids.map(id => byId.get(id));
-  if (req.body.service_ids && items.some((s, i) => {
-    const shown = req.body.quoted?.[i];
+  if (body.service_ids && items.some((s, i) => {
+    const shown = body.quoted?.[i];
     return shown?.price !== s.price || shown?.service_name !== s.service_name || shown?.est_time !== s.est_time;
   })) fail(409, 'A service changed. Please review the latest prices and select again.');
   const pkg = quote(items);
   if (pkg.price >= 1e10) fail(400, 'Booking total exceeds the maximum amount.');
 
   const { data, error } = await db.from('bookings').insert({
-    user_id: req.user.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
+    user_id: customer.id, vehicle_id: saved?.id ?? null, vehicle_details: vehicleDetails, service_name: pkg.service_name, est_time: pkg.est_time,
     price: pkg.price, vehicle_mileage: km, booking_date: date, booking_time: time,
   }).select().single();
   if (error?.code === '23505') fail(409, 'Sorry, that slot was just taken. Please pick another.');
   if (error) throw error;
   if (saved && data.vehicle_mileage > saved.mileage) must(await db.from('vehicles').update({ mileage: data.vehicle_mileage }).eq('id', saved.id));
 
-  void notify('booking', data, req.user);
-  res.status(201).json(presentBooking(data));
+  void notify('booking', data, customer);
+  return presentBooking(data);
+}
+
+app.post('/api/bookings', auth, (req, res) => withJobLock(req.user.id, async () => {
+  const upcoming = must(await db.from('bookings').select('id').eq('user_id', req.user.id).eq('status', 'Booked').gte('booking_date', today()));
+  if (upcoming.length >= MAX_UPCOMING) fail(409, `You already have ${MAX_UPCOMING} upcoming bookings. Cancel one, or call us to book another.`);
+  res.status(201).json(await createBooking(req.user, req.body));
+}));
+
+// A customer on the phone: the front desk books for them, and the saved vehicle answers what the website would ask.
+app.post('/api/admin/bookings', desk, async (req, res) => {
+  const v = must(await db.from('vehicles').select('*, profiles(id, name, email, phone)').eq('id', Number(req.body.vehicle_id) || 0).maybeSingle())
+    || fail(404, 'Vehicle not found.');
+  res.status(201).json(await createBooking(v.profiles, { ...req.body, vehicle_id: v.id, vehicle: vehicleText(v), mileage: v.mileage,
+    spec: { type: v.type, model: v.model, fuel: v.fuel, plate: v.plate_no } }));
 });
 
+// Only before drop-off. Once the car is here it has to stay on the board until it is handed back.
 app.post('/api/bookings/:id/cancel', auth, lockedJob(async (req, res) => {
-  const b = await getBooking(req.params.id);
-  if (b.user_id !== req.user.id) fail(404, 'Booking not found.');
-  if (!CANCELLABLE.includes(b.status)) fail(400, 'This booking can no longer be cancelled because work has already begun.');
+  const b = await customerBooking(req);
+  const noShow = req.body?.noShow === true;
+  if (b.status !== 'Booked') fail(400, 'Only a booking that hasn’t been checked in can be cancelled. Please contact the workshop.');
+  if (noShow && !isDesk(req.user)) fail(403, 'Access denied.');
+  if (noShow && !slotStarted(b.booking_date, b.booking_time)) fail(400, 'This appointment hasn’t started yet.');
   if (invoiceFor(b).parts.length) fail(409, 'Parts have been issued for this vehicle. Contact the workshop to arrange a return before cancellation.');
-  if (!(await updateJob(b, { status: 'Cancelled', assigned_mechanic_id: null })).length) fail(409, 'Job changed. Please refresh.');
-  void notify('cancel', b, req.user);
-  res.json({ message: 'Booking cancelled.' });
+  const fields = { status: 'Cancelled', assigned_mechanic_id: null, ...(noShow && b.workshop && { workshop: { ...b.workshop, noShow } }) };
+  if (!(await updateJob(b, fields)).length) fail(409, 'Job changed. Please refresh.');
+  void notify(noShow ? 'no-show' : 'cancel', b, b.profiles);
+  res.json({ message: noShow ? 'Marked as a no-show.' : 'Booking cancelled.' });
 }));
 
 app.post('/api/bookings/:id/rating', auth, async (req, res) => {
@@ -271,7 +305,7 @@ app.post('/api/bookings/:id/rating', auth, async (req, res) => {
 app.get('/api/bookings/:id/invoice', auth, async (req, res) => {
   const b = await getBooking(req.params.id);
   if (b.user_id !== req.user.id && !['admin', 'staff'].includes(req.user.role)) fail(404, 'Invoice not found.');
-  const pdf = await invoicePdf(invoiceFor(b), b.profiles);
+  const pdf = await invoicePdf(invoiceFor(b), b.profiles, await getBusiness());
   res.type('pdf').attachment(`TorquePoint-Invoice-${b.id}.pdf`).send(pdf);
 });
 
@@ -394,7 +428,7 @@ app.post('/api/admin/bookings/:id/paid', desk, lockedJob(async (req, res) => {
   const paid = must(await db.from('bookings').update(paymentFields(invoice)).eq('id', b.id)
     .neq('status', 'Cancelled').is('paid_at', null).select().maybeSingle());
   if (!paid) fail(400, 'Already marked as paid.');
-  const emailStatus = await notify('payment', invoiceFor(paid), b.profiles);
+  const emailStatus = await notify('payment', invoiceFor(paid), b.profiles, null, await getBusiness());
   res.json({ emailStatus, message: emailStatus === 'accepted'
     ? 'Marked as paid. Invoice accepted by the email server.'
     : 'Marked as paid. Email not sent. The invoice is available in Service History.' });
@@ -436,7 +470,7 @@ app.post('/api/admin/bookings/:id/updates', desk, async (req, res) => {
 
 app.get('/api/admin/export.csv', admin, async (req, res) => {
   const rows = (await adminBookings(req.query)).map(b => [
-    `INV-${b.id}`, b.profiles?.email, b.vehicle_details, b.service_name, b.est_time, b.serviceTotal,
+    `INV-${b.id}`, realEmail(b.profiles?.email), b.vehicle_details, b.service_name, b.est_time, b.serviceTotal,
     b.parts.map(p => `${p.quantity} x ${p.name}`).join(', '), b.partsTotal, b.price, b.status,
     b.paid_at ? 'Paid' : 'Unpaid', b.booking_date, b.booking_time, b.team.join(', '), b.created_at]);
   res.type('csv').attachment('torquepoint_bookings.csv')
@@ -500,33 +534,63 @@ app.delete('/api/admin/services/:id', admin, async (req, res) => {
 });
 
 app.get('/api/admin/mechanics', admin, async (req, res) => {
-  const [mechanics, customers, admins, staff] = (await Promise.all([
-    db.from('mechanics').select('*, profiles(id, email)').order('id'),
-    db.from('profiles').select('id, email, name').eq('role', 'customer').order('email'),
-    db.from('profiles').select('id, email, name').eq('role', 'admin').order('email'),
+  const [mechanics, admins, staff] = (await Promise.all([
+    db.from('mechanics').select('*, profiles(id, email, name, phone)').order('id'),
+    db.from('profiles').select('id, email, name, phone').eq('role', 'admin').order('email'),
     db.from('profiles').select('id, email, name, phone').eq('role', 'staff').order('email'),
   ])).map(must);
-  res.json({ mechanics, customers, admins, staff });
+  res.json({ mechanics, admins, staff });
 });
 
-// Give a registered customer account front-desk access, optionally filling in their details.
-app.post('/api/admin/staff', admin, async (req, res) => {
-  const fields = { role: 'staff' };
-  const name = clean(req.body.name, 100), phone = clean(req.body.phone, 30);
-  if (name) fields.name = name;
-  if (phone) fields.phone = phone;
-  const { data, error } = await db.from('profiles').update(fields).eq('id', req.body.user_id).eq('role', 'customer').select('email');
-  if (error?.code === '23514') fail(400, 'Run supabase/migrations/005_staff_role.sql first.');
-  if (error) throw error;
-  if (!data.length) fail(400, 'Pick a registered customer account.');
-  forgetProfiles();
-  res.json({ message: `${data[0].email} is now front-desk staff.` });
+const TEAM_ROLES = ['admin', 'staff', 'mechanic'];
+
+// Add a team member. An email creates their login, or promotes the customer account that already uses it.
+// A mechanic may have no login; pass mechanic_id to give an existing mechanic one.
+async function addTeamMember(body) {
+  const { role } = body;
+  const password = String(body.password ?? '');
+  if (!TEAM_ROLES.includes(role)) fail(400, 'Pick a role.');
+  const mech = role === 'mechanic' && body.mechanic_id
+    ? must(await db.from('mechanics').select('id, name, profiles(id)').eq('id', body.mechanic_id).maybeSingle()) || fail(404, 'Mechanic not found.')
+    : null;
+  if (mech?.profiles.length) fail(400, `${mech.name} already has a login.`);
+  const name = mech?.name || clean(body.name, 100) || fail(400, 'Name is required.');
+  const phone = clean(body.phone, 30);
+  const email = clean(body.email, 254).toLowerCase();
+  if (!email && (role !== 'mechanic' || mech)) fail(400, 'Email is required.');
+
+  let userId = null, note = '';
+  if (email) {
+    const found = must(await db.from('profiles').select('id, role').eq('email', email).maybeSingle());
+    if (found && found.role !== 'customer') fail(400, `${email} is already on the team (${found.role}).`);
+    if (found) { userId = found.id; note = ' They already had an account, so they keep their own password.'; }
+    else {
+      if (password.length < 6) fail(400, 'Password must be at least 6 characters.');
+      const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name, phone } });
+      if (error) fail(400, error.message);
+      userId = data.user.id;
+    }
+  }
+  const mechanic_id = role !== 'mechanic' ? null : mech?.id || must(await db.from('mechanics').insert({ name }).select('id').single()).id;
+  if (userId) {
+    must(await db.from('profiles').update({ role, name, mechanic_id, ...(phone && { phone }) }).eq('id', userId));
+    forgetProfiles();
+  }
+  const as = { admin: 'an admin', staff: 'front-desk staff', mechanic: 'a mechanic' }[role];
+  return { mechanic_id, message: mech ? `${name} can now sign in as ${email}.${note}` : `${name} added as ${as}.${userId ? note : ' No login yet.'}` };
+}
+
+app.post('/api/admin/team', admin, async (req, res) => {
+  const { message } = await addTeamMember(req.body);
+  res.status(201).json({ message });
 });
 
-app.patch('/api/admin/staff/:id', admin, async (req, res) => {
-  const done = must(await db.from('profiles').update({ name: clean(req.body.name, 100), phone: clean(req.body.phone, 30) })
-    .eq('id', req.params.id).eq('role', 'staff').select('email'));
-  if (!done.length) fail(404, 'Staff member not found.');
+app.patch('/api/admin/team/:id', admin, async (req, res) => {
+  const name = clean(req.body.name, 100);
+  const done = must(await db.from('profiles').update({ name, phone: clean(req.body.phone, 30) })
+    .eq('id', req.params.id).in('role', TEAM_ROLES).select('email, mechanic_id'));
+  if (!done.length) fail(404, 'Team member not found.');
+  if (done[0].mechanic_id && name) must(await db.from('mechanics').update({ name }).eq('id', done[0].mechanic_id));
   forgetProfiles();
   res.json({ message: `Updated ${done[0].email}.` });
 });
@@ -538,35 +602,12 @@ app.delete('/api/admin/staff/:id', admin, async (req, res) => {
   res.json({ message: `${done[0].email} no longer has staff access.` });
 });
 
-app.post('/api/admin/admins', admin, async (req, res) => {
-  const done = must(await db.from('profiles').update({ role: 'admin' }).eq('id', req.body.user_id).eq('role', 'customer').select('email'));
-  if (!done.length) fail(400, 'Pick a registered customer account.');
-  forgetProfiles();
-  res.json({ message: `${done[0].email} is now an admin.` });
-});
-
 app.delete('/api/admin/admins/:id', admin, async (req, res) => {
   if (req.params.id === req.user.id) fail(400, 'You cannot remove your own admin access.');
   const done = must(await db.from('profiles').update({ role: 'customer' }).eq('id', req.params.id).eq('role', 'admin').select('email'));
   if (!done.length) fail(404, 'Admin not found.');
   forgetProfiles();
   res.json({ message: `${done[0].email} is no longer an admin.` });
-});
-
-app.post('/api/admin/mechanics', admin, async (req, res) => {
-  const name = clean(req.body.name, 100) || fail(400, 'Name is required.');
-  res.status(201).json(must(await db.from('mechanics').insert({ name }).select().single()));
-});
-
-app.post('/api/admin/mechanics/grant', admin, async (req, res) => {
-  const { user_id, mechanic_id } = req.body;
-  if (!user_id || !mechanic_id) fail(400, 'Pick a user and a mechanic profile.');
-  const linked = must(await db.from('profiles').select('email').eq('mechanic_id', mechanic_id).maybeSingle());
-  if (linked) fail(400, `That mechanic profile is already linked to ${linked.email}.`);
-  const done = must(await db.from('profiles').update({ role: 'mechanic', mechanic_id }).eq('id', user_id).eq('role', 'customer').select('email'));
-  if (!done.length) fail(400, 'Pick a registered customer account.');
-  forgetProfiles();
-  res.json({ message: `Mechanic portal access granted to ${done[0].email}.` });
 });
 
 app.delete('/api/admin/mechanics/access/:userId', admin, async (req, res) => {
@@ -584,6 +625,33 @@ app.delete('/api/admin/mechanics/:id', admin, async (req, res) => {
   must(await db.from('mechanics').delete().eq('id', req.params.id));
   forgetProfiles();
   res.json({ message: 'Mechanic removed.' });
+});
+
+// Business details printed on invoices. Falls back to the defaults until 008_business.sql is run.
+const BUSINESS = { name: 'TorquePoint Service Center', address: '124 Galle Road, Colombo', phone: '+94 11 234 5678', email: '' };
+let business = null;
+async function getBusiness() {
+  if (business) return business;
+  const { data, error } = await db.from('business').select('name, address, phone, email').eq('id', 1).maybeSingle();
+  if (error) { console.warn(`[business] ${error.message} (run supabase/migrations/008_business.sql)`); return BUSINESS; }
+  return business = data || BUSINESS;
+}
+
+// The same details for the customer site's home page. Public: they are printed on every invoice anyway.
+app.get('/api/business', async (req, res) => res.json(await getBusiness()));
+
+app.get('/api/admin/business', admin, async (req, res) => res.json(await getBusiness()));
+
+app.put('/api/admin/business', admin, async (req, res) => {
+  const email = clean(req.body.email, 254);
+  if (email && !EMAIL_RE.test(email)) fail(400, 'Enter a valid email address.');
+  const row = { id: 1, name: clean(req.body.name, 100) || fail(400, 'Business name is required.'),
+    address: clean(req.body.address, 200), phone: clean(req.body.phone, 30), email, updated_at: new Date() };
+  const { error } = await db.from('business').upsert(row);
+  if (['42P01', 'PGRST205'].includes(error?.code)) fail(400, 'Run supabase/migrations/008_business.sql in Supabase first.');
+  if (error) throw error;
+  business = null;
+  res.json({ message: 'Business details saved.' });
 });
 
 app.get('/api/admin/calendar', desk, async (req, res) => {
@@ -683,9 +751,163 @@ app.delete('/api/admin/chats/:id', desk, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- customers (front desk adds walk-ins and their vehicles) ----------
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CUSTOMER_FIELDS = 'id, email, name, phone, address, created_at';
+
+// ponytail: returns every customer and filters in the browser; add server-side search past a few thousand customers.
+app.get('/api/admin/customers', desk, async (req, res) =>
+  res.json(must(await db.from('profiles').select(`${CUSTOMER_FIELDS}, vehicles(*)`).eq('role', 'customer').order('created_at', { ascending: false }))));
+
+app.post('/api/admin/customers', desk, async (req, res) => {
+  const name = clean(req.body.name, 100) || fail(400, 'Name is required.');
+  const phone = clean(req.body.phone, 30) || fail(400, 'Phone is required.');
+  let email = clean(req.body.email, 254).toLowerCase();
+  if (email && !EMAIL_RE.test(email)) fail(400, 'Enter a valid email address.');
+  if (email && must(await db.from('profiles').select('id').eq('email', email).maybeSingle()))
+    fail(409, `${email} already has an account. Search for them instead.`);
+  email ||= `walk-in-${randomBytes(4).toString('hex')}${WALK_IN}`;
+  const { data, error } = await db.auth.admin.createUser({
+    email, password: randomBytes(24).toString('base64url'), email_confirm: true, user_metadata: { name, phone },
+  });
+  if (error) fail(400, error.message);
+  const profile = must(await db.from('profiles').update({ address: clean(req.body.address, 200) || null })
+    .eq('id', data.user.id).select(CUSTOMER_FIELDS).single());
+  res.status(201).json({ ...profile, vehicles: [] });
+});
+
+app.post('/api/admin/customers/:id/vehicles', desk, async (req, res) => {
+  must(await db.from('profiles').select('id').eq('id', req.params.id).eq('role', 'customer').maybeSingle()) || fail(404, 'Customer not found.');
+  const v = vehicleFields(req.body);
+  await checkPlate(req.params.id, v.plate_no, null, "this customer's garage");
+  res.status(201).json(must(await db.from('vehicles').insert({ ...v, user_id: req.params.id }).select().single()));
+});
+
+app.put('/api/admin/vehicles/:id', desk, async (req, res) => {
+  const fields = vehicleFields(req.body);
+  const current = must(await db.from('vehicles').select('user_id').eq('id', req.params.id).maybeSingle()) || fail(404, 'Vehicle not found.');
+  await checkPlate(current.user_id, fields.plate_no, req.params.id, "this customer's garage");
+  res.json(must(await db.from('vehicles').update(fields).eq('id', req.params.id).select().single()));
+});
+
+app.delete('/api/admin/vehicles/:id', desk, async (req, res) => {
+  must(await db.from('vehicles').delete().eq('id', req.params.id));
+  res.json({ message: 'Vehicle removed.' });
+});
+
+// ---------- HR: employees, attendance, leave (migration 009) ----------
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && !isNaN(Date.parse(s));
+const isTime = s => /^\d{2}:\d{2}(:\d{2})?$/.test(s ?? '');
+const ATTENDANCE = ['present', 'half-day', 'absent', 'leave'];
+const LEAVE_TYPES = ['annual', 'casual', 'sick', 'unpaid'];
+
+function employeeFields(b) {
+  const basic_salary = Number(b.basic_salary || 0);
+  if (!(basic_salary >= 0)) fail(400, 'Basic salary must be zero or more.');
+  return {
+    name: clean(b.name, 100) || fail(400, 'Name is required.'),
+    job_title: clean(b.job_title, 60) || fail(400, 'Job title is required.'),
+    phone: clean(b.phone, 30) || null, email: clean(b.email, 254) || null, nic: clean(b.nic, 20) || null,
+    address: clean(b.address, 200) || null, emergency_contact: clean(b.emergency_contact, 120) || null,
+    join_date: isDate(b.join_date) ? b.join_date : fail(400, 'Enter the join date.'),
+    basic_salary, active: b.active !== false,
+  };
+}
+
+app.get('/api/admin/hr/employees', admin, async (req, res) =>
+  res.json(must(await db.from('employees').select('*').order('active', { ascending: false }).order('name'))));
+
+app.post('/api/admin/hr/employees', admin, async (req, res) =>
+  res.status(201).json(must(await db.from('employees').insert(employeeFields(req.body)).select().single())));
+
+app.put('/api/admin/hr/employees/:id', admin, async (req, res) =>
+  res.json(must(await db.from('employees').update(employeeFields(req.body)).eq('id', req.params.id).select().maybeSingle()) || fail(404, 'Employee not found.')));
+
+app.get('/api/admin/hr/attendance', admin, async (req, res) => {
+  const [from, to] = monthRange(req.query.month) || fail(400, 'month must be YYYY-MM');
+  res.json(must(await db.from('attendance').select('*').gte('date', from).lt('date', to)));
+});
+
+// Saves one day's register. A row with no status clears that person's entry for the day.
+app.put('/api/admin/hr/attendance', admin, async (req, res) => {
+  const { date, rows } = req.body;
+  if (!isDate(date) || !Array.isArray(rows)) fail(400, 'Send a date and the attendance rows.');
+  const marked = rows.filter(r => ATTENDANCE.includes(r.status)).map(r => ({
+    employee_id: r.employee_id, date, status: r.status,
+    check_in: isTime(r.check_in) ? r.check_in : null, check_out: isTime(r.check_out) ? r.check_out : null,
+  }));
+  const cleared = rows.filter(r => !ATTENDANCE.includes(r.status)).map(r => r.employee_id);
+  if (marked.length) must(await db.from('attendance').upsert(marked));
+  if (cleared.length) must(await db.from('attendance').delete().eq('date', date).in('employee_id', cleared));
+  res.json({ message: `Attendance saved for ${date}.` });
+});
+
+const LEAVE_FIELDS = '*, employees(name)';
+app.get('/api/admin/hr/leave', admin, async (req, res) =>
+  res.json(must(await db.from('leave_requests').select(LEAVE_FIELDS).order('start_date', { ascending: false }))));
+
+// ponytail: counts calendar days; subtract weekends and closed days if leave rules need it.
+app.post('/api/admin/hr/leave', admin, async (req, res) => {
+  const { employee_id, type, start_date, end_date } = req.body;
+  if (!employee_id) fail(400, 'Pick an employee.');
+  if (!LEAVE_TYPES.includes(type)) fail(400, 'Pick a leave type.');
+  if (!isDate(start_date) || !isDate(end_date) || end_date < start_date) fail(400, 'Pick a start date and an end date on or after it.');
+  const days = Math.round((Date.parse(end_date) - Date.parse(start_date)) / 864e5) + 1;
+  res.status(201).json(must(await db.from('leave_requests')
+    .insert({ employee_id, type, start_date, end_date, days, reason: clean(req.body.reason, 300) || null }).select(LEAVE_FIELDS).single()));
+});
+
+app.patch('/api/admin/hr/leave/:id', admin, async (req, res) => {
+  const { status } = req.body;
+  if (!['approved', 'rejected'].includes(status)) fail(400, 'Approve or reject the request.');
+  const row = must(await db.from('leave_requests').update({ status }).eq('id', req.params.id).eq('status', 'pending').select(LEAVE_FIELDS).maybeSingle());
+  res.json(row || fail(409, 'This request was already approved or rejected.'));
+});
+
+// ---------- PR: announcements and review replies (migration 009) ----------
+const announcementFields = b => ({
+  kind: b.kind === 'promotion' ? 'promotion' : 'announcement',
+  title: clean(b.title, 120) || fail(400, 'Title is required.'),
+  body: clean(b.body, 1000) || null,
+  starts_on: isDate(b.starts_on) ? b.starts_on : fail(400, 'Pick the first day to show it.'),
+  ends_on: !b.ends_on ? null : isDate(b.ends_on) && b.ends_on >= b.starts_on ? b.ends_on : fail(400, 'The last day must be on or after the first day.'),
+  published: b.published !== false,
+});
+
+app.get('/api/admin/pr/announcements', admin, async (req, res) =>
+  res.json(must(await db.from('announcements').select('*').order('starts_on', { ascending: false }))));
+
+app.post('/api/admin/pr/announcements', admin, async (req, res) =>
+  res.status(201).json(must(await db.from('announcements').insert(announcementFields(req.body)).select().single())));
+
+app.put('/api/admin/pr/announcements/:id', admin, async (req, res) =>
+  res.json(must(await db.from('announcements').update(announcementFields(req.body)).eq('id', req.params.id).select().maybeSingle()) || fail(404, 'Announcement not found.')));
+
+app.delete('/api/admin/pr/announcements/:id', admin, async (req, res) => {
+  must(await db.from('announcements').delete().eq('id', req.params.id));
+  res.json({ message: 'Announcement deleted.' });
+});
+
+app.get('/api/admin/pr/reviews', admin, async (req, res) =>
+  res.json(must(await db.from('ratings')
+    .select('id, rating, review, reply, replied_at, created_at, profiles(name, email), bookings(id, vehicle_details, service_name)')
+    .order('created_at', { ascending: false }))));
+
+app.put('/api/admin/pr/reviews/:id/reply', admin, async (req, res) => {
+  const reply = clean(req.body.reply, 1000) || fail(400, 'Write a reply first.');
+  const r = must(await db.from('ratings').update({ reply, replied_at: new Date() }).eq('id', req.params.id)
+    .select('profiles(name, email), bookings(id, vehicle_details, service_name, booking_date, booking_time)').maybeSingle()) || fail(404, 'Review not found.');
+  const emailStatus = await notify('review', r.bookings, r.profiles, reply);
+  res.json({ emailStatus, message: emailStatus === 'accepted'
+    ? `Reply saved and emailed to ${r.profiles.email}.`
+    : 'Reply saved. Customer email was not sent.' });
+});
+
 mountInventory(app, admin, getBooking, db);
-function invoiceFor({ job_parts, ...b }) {
-  return presentBooking(b, b.paid_at ? [] : jobLines(job_parts));
+mountWorkshop(app, { db, must, fail, auth, role, getBooking, updateJob, invoiceFor, notify, getBusiness, addTeamMember, forgetProfiles });
+// workshop holds internal notes (migration 010), so it never goes out with a booking.
+function invoiceFor({ job_parts, workshop, ...b }) {
+  return { ...presentBooking(b, b.paid_at ? [] : jobLines(job_parts)), noShow: !!workshop?.noShow };
 }
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

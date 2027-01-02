@@ -1,0 +1,28 @@
+# Runs every test and builds all three apps on each push. It needs no secrets and never touches the real database.
+name: Tests
+on: push
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.folder }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # one broken app should not hide the result of the others
+      matrix:
+        folder: [server, client-app, admin-app, staff-app]
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.13' # the oldest version the README promises
+          cache: npm
+          cache-dependency-path: ${{ matrix.folder }}/package-lock.json
+      - run: npm ci
+      - run: npm test --if-present
+      - run: npm run build --if-present

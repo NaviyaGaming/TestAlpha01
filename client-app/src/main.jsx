@@ -1,68 +1,62 @@
-import '@fontsource-variable/inter/index.css';
-import '@fortawesome/fontawesome-free/css/fontawesome.min.css';
-import '@fortawesome/fontawesome-free/css/solid.min.css';
-import '@fortawesome/fontawesome-free/css/regular.min.css';
-import { lazy, Suspense, useEffect } from 'react';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow/latin-700.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
+import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { configured } from './supabase';
 import { AuthProvider, Protected } from './auth';
-import Home from './pages/Home';
-import './pages/booking.css';
-import './pages/garage.css';
-import './pages/tracking.css';
-import './pages/profile.css';
-import './pages/invoice.css';
+import { Shell } from './components';
+import { Home } from './pages/Home';
+import { Empty, Loading, Overlays } from '../../ui/ui.jsx';
 import './styles.css';
-import './responsive.css';
-import './customer.css';
 
-// The homepage needs neither the sign-in forms nor the vehicle catalogue.
+// The home page needs neither the sign-in forms nor the list of every make and model.
 const page = (load, name) => lazy(async () => ({ default: (await load())[name] }));
-const auth = () => import('./pages/Public');
-const customer = () => import('./pages/Customer');
-const Login = page(auth, 'Login');
-const Register = page(auth, 'Register');
-const Services = page(customer, 'Services');
-const Book = page(customer, 'Book');
-const Garage = page(customer, 'Garage');
-const History = page(customer, 'History');
-const Profile = page(customer, 'Profile');
-const Rate = page(customer, 'Rate');
-
-function RouteStart() {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname]);
-  return null;
-}
+const entry = () => import('./pages/Entry');
+const Login = page(entry, 'Login');
+const Register = page(entry, 'Register');
+const ForgotPassword = page(entry, 'ForgotPassword');
+const ResetPassword = page(entry, 'ResetPassword');
+const Booking = page(() => import('./pages/Booking'), 'Booking');
+const Garage = page(() => import('./pages/Garage'), 'Garage');
+const Bookings = page(() => import('./pages/Bookings'), 'Bookings');
+const Profile = page(() => import('./pages/Profile'), 'Profile');
+const Rate = page(() => import('./pages/Rate'), 'Rate');
 
 const root = createRoot(document.getElementById('root'));
 
 if (!configured) {
-  root.render(<div className="center-card card"><h2>Setup needed</h2>
-    <p>Copy <code>client-app/.env.example</code> to <code>client-app/.env</code>, fill in your Supabase URL and anon key, then restart <code>npm run dev</code>.</p></div>);
+  root.render(<main className="page narrow"><Empty title="Setup needed">
+    <p>Copy <code>client-app/.env.example</code> to <code>client-app/.env</code>, fill in your Supabase URL and anon key, then restart <code>npm run dev</code>.</p></Empty></main>);
 } else {
-  const user = el => <Protected>{el}</Protected>;
   root.render(
-    <BrowserRouter>
-      <RouteStart />
+    <BrowserRouter useTransitions={false}>{/* page changes animate through glide() instead */}
       <AuthProvider>
-        <Suspense fallback={<div className="loading" role="status">Loading…</div>}>
+        <Suspense fallback={<main className="page narrow"><Loading /></main>}>
           <Routes>
-            <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
-            <Route path="/services" element={user(<Services />)} />
-            <Route path="/book" element={user(<Book />)} />
-            <Route path="/garage" element={user(<Garage />)} />
-            <Route path="/history" element={user(<History />)} />
-            <Route path="/profile" element={user(<Profile />)} />
-            <Route path="/rate/:id" element={user(<Rate />)} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route element={<Shell />}>
+              <Route path="/" element={<Home />} />
+              <Route element={<Protected />}>
+                <Route path="/services" element={<Booking />} />
+                <Route path="/garage" element={<Garage />} />
+                <Route path="/history" element={<Bookings />} />
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/rate/:id" element={<Rate />} />
+              </Route>
+            </Route>
+            <Route path="/book" element={<Navigate to="/services" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        <Overlays />
       </AuthProvider>
     </BrowserRouter>,
   );

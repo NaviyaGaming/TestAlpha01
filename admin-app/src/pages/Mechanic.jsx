@@ -1,56 +1,42 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Brand, usePoll } from '../components';
-import { Select } from '../select';
 import { fmtDate } from '../lib';
-import { useMsg } from '../dialog';
+import { Empty, Loading, PageHead, Plate, Select, TopBar, toast, usePoll } from '../../../ui/ui.jsx';
+import { StatusBadge, vehicleName } from '../../../ui/booking.jsx';
 
-const OPTIONS = { 'Awaiting Parts': 'Mark as Awaiting Parts', 'In Progress': 'Start Working (In Progress)', 'Ready for Pickup': 'Mark as Ready for Pickup' };
+const OPTIONS = { 'In Progress': 'Start work', 'Awaiting Parts': 'Waiting for parts', 'Ready for Pickup': 'Ready for pickup' };
 
 export function Mechanic() {
   const { profile, logout } = useAuth();
   const [jobs, setJobs] = useState(null);
-  const [toast, setMsg] = useMsg();
-  const load = () => api('/mechanic/jobs').then(setJobs).catch(e => setMsg(e.message));
+  const load = () => api('/mechanic/jobs').then(setJobs).catch(e => toast(e.message, true));
   usePoll(load, 30000);
 
   async function update(id, status) {
-    if (!status) return;
-    try { setMsg((await api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } })).message); } catch (e) { setMsg(e.message); }
+    try { toast((await api(`/bookings/${id}/status`, { method: 'PATCH', body: { status } })).message); } catch (e) { toast(e.message, true); }
     load();
   }
 
   return <>
-    <header className="top-header">
-      <Brand to="/jobs" suffix="Mechanic" />
-      <nav className="nav">
-        <span className="badge badge-info"><i className="fa-solid fa-wrench" /> {profile.name || profile.email}</span>
-        <button className="btn-sm danger icon-only" onClick={logout} title="Log out" aria-label="Log out"><i className="fa-solid fa-right-from-bracket" /></button>
-      </nav>
-    </header>
-    <main className="container narrow">
-      <div className="page-head"><div><h1>My Assigned Jobs</h1><p className="muted">Vehicles currently assigned to you. Update the status as you work.</p></div></div>
-      {toast}
-      {!profile.mechanic_id && <p className="alert">Your account is not linked to a mechanic profile yet. Ask an admin.</p>}
-      {jobs?.length === 0 && (
-        <div className="card empty-state"><i className="fa-solid fa-mug-hot" /><h3>No Active Jobs</h3><p className="muted">Enjoy a cup of coffee!</p></div>
-      )}
-      {jobs?.map(job => (
-        <div key={job.id} className="card job-card">
-          <div>
-            <h3>{job.vehicle_details} <span className="mono muted small">#INV-{job.id}</span></h3>
-            <p><strong>Service:</strong> {job.service_name} · <strong>Mileage:</strong> {job.vehicle_mileage} km</p>
-            {job.parts.length > 0 && <p><strong>Parts:</strong> {job.parts.map(p => p.quantity + ' × ' + p.name).join(', ')}</p>}
-            {job.vehicles && <p className="muted small"><i className="fa-solid fa-id-card" /> {[job.vehicles.plate_no, job.vehicles.vin && 'VIN ' + job.vehicles.vin, job.vehicles.fuel, job.vehicles.transmission, job.vehicles.color].filter(Boolean).join(' · ')}</p>}
-            {job.vehicles?.notes && <p className="small" style={{ whiteSpace: 'pre-wrap' }}><i className="fa-solid fa-note-sticky" /> {job.vehicles.notes}</p>}
-            <p><strong>Appointment:</strong> {fmtDate(job.booking_date)}, {job.booking_time}</p>
-            <p><strong>Current Status:</strong> {job.status}</p>
-          </div>
+    <TopBar user={profile} role="Mechanic" link={() => ({ href: '/jobs' })} onSignOut={logout} />
+    <main className="page narrow">
+      <PageHead title="Your jobs" />
+      {!profile.mechanic_id && <p className="alert">Your login is not linked to a mechanic yet. Ask an admin to link it on the Staff page.</p>}
+      {!jobs && <Loading />}
+      {jobs?.length === 0 && <Empty title="No jobs right now"><p className="muted">New jobs show up here as soon as they are assigned to you.</p></Empty>}
+      {jobs?.map(job => {
+        const v = job.vehicles;
+        const rows = [['Work', job.items.map(i => i.service_name).join(', ')], ['Appointment', `${fmtDate(job.booking_date)}, ${job.booking_time}`], ['Mileage', job.vehicle_mileage != null && `${job.vehicle_mileage.toLocaleString()} km`],
+          ['Parts', job.parts.map(p => p.quantity + ' × ' + p.name).join(', ')], ['Vehicle', [v?.fuel, v?.transmission, v?.color].filter(Boolean).join(', ')], ['VIN', v?.vin], ['Notes', v?.notes]];
+        return <article key={job.id} className="panel">
+          <div className="row"><Plate big no={v?.plate_no} /><StatusBadge status={job.status} /><span className="muted small">Job {job.id}</span></div>
+          <h2>{vehicleName(job)}</h2>
+          <dl className="list">{rows.filter(r => r[1]).map(([name, value]) => <div key={name}><dt>{name}</dt><dd className="pre">{value}</dd></div>)}</dl>
           <Select value="" placeholder="Update status" aria-label={`Update status of job ${job.id}`} onChange={s => update(job.id, s)}
             options={Object.entries(OPTIONS).filter(([s]) => s !== job.status).map(([value, label]) => ({ value, label }))} />
-        </div>
-      ))}
+        </article>;
+      })}
     </main>
   </>;
 }

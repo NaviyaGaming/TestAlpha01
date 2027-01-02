@@ -1,4 +1,4 @@
-// Base catalogue from Savage3D/car-makes-models-data (see public/car-models-LICENSE.txt).
+// Base catalogue from Savage3D/car-makes-models-data (see client-app/public/car-models-LICENSE.txt).
 import cars from './car-models.json' with { type: 'json' };
 
 const local = {
@@ -210,22 +210,6 @@ export function makesFor(type) {
   return [...names.values()].filter(make => rank.has(make.toLowerCase()))
     .sort((a, b) => rank.get(a.toLowerCase()) - rank.get(b.toLowerCase()));
 }
-
-// A brand's models with the body styles each is listed under, for one style or all ('').
-export function modelTypes(make, type) {
-  const byModel = new Map();
-  for (const t of type ? [type] : vehicleTypes)
-    for (const model of modelsFor(t, make)) {
-      const entry = byModel.get(model.toLowerCase()) || { model, types: [] };
-      entry.types.push(t);
-      byModel.set(model.toLowerCase(), entry);
-    }
-  return [...byModel.values()];
-}
-
-// Brand logo from the open car-logos-dataset; the UI falls back to initials when one is missing.
-export const logoUrl = make =>
-  `https://cdn.jsdelivr.net/gh/filippofilip95/car-logos-dataset@master/logos/thumb/${make.toLowerCase().replace(/\s+/g, '-')}.png`;
 
 // First year each brand or model was sold, so a 1990 Tesla or a 2005 Aqua can't be picked.
 // ponytail: launch years only for brands and models where an old year is plainly wrong; others start at 1950.

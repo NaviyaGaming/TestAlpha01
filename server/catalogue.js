@@ -115,13 +115,13 @@ export function describeService(row) {
   return { ...row, category: metadata.get(key(row.service_name))?.category || 'Other services' };
 }
 
-// The vehicles this workshop services. Keep in step with client-app/src/vehicles.js.
+// The vehicles this workshop services. Keep in step with ui/vehicles.js.
 export const vehicleTypes = ['car', 'suv', 'van', 'minivan', 'pickup'];
 export const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Plug-in hybrid', 'Electric', 'LPG', 'CNG', 'Hydrogen', 'Flex fuel', 'Biodiesel', 'Other'];
 export const maxYear = () => new Date().getFullYear() + 1;
 
 // Sri Lankan plates: modern "CAB-1234" with an optional province ("WP CAB-1234"),
-// or the older numeric series "15-1234" (written "15 ශ්‍රී 1234"). Keep in step with client-app/src/vehicles.js.
+// or the older numeric series "15-1234" (written "15 ශ්‍රී 1234"). Keep in step with ui/vehicles.js.
 const provinces = 'WP|CP|SP|NP|EP|NW|NC|UP|SG';
 export function normalizePlate(input) {
   const s = String(input ?? '').toUpperCase().replace(/(\d)\s*(?:ශ්\u200D?රී|SRI)\s*(?=\d)/g, '$1-').trim();

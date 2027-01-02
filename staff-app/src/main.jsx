@@ -1,61 +1,22 @@
-import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useDb, useMe, signIn } from './store';
+import { TriangleAlert } from 'lucide-react';
+import { configured, useStore, signIn } from './store';
 import { AdminApp } from './admin';
 import { MechanicApp } from './mechanic';
-import { Toasts } from './ui';
+import { Loading, Login, Overlays } from './ui';
 import './styles.css';
 
-function Login() {
-  const db = useDb();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  function submit(e) {
-    e.preventDefault();
-    const u = db.users.find(x => x.email === email.trim().toLowerCase());
-    if (!u || u.password !== password) return setError('That email and password don’t match. Check both and try again.');
-    if (!u.active) return setError('This account is turned off. Ask the admin to turn it back on.');
-    location.hash = '/';
-    signIn(u.id);
-  }
-  const demo = db.users.filter(u => u.active);
+function App() {
+  const { phase, db, error } = useStore();
+  if (!configured) return <main className="page narrow"><section className="panel"><h2>Setup needed</h2><p>Copy <code>staff-app/.env.example</code> to <code>staff-app/.env</code>, fill in your Supabase URL and anon key, then restart.</p></section></main>;
+  if (phase === 'out') return <Login title="Workshop sign in" sub="Use the email and password the admin set up for you." reason={error} onSubmit={signIn} />;
+  if (!db) return <main className="page narrow">{error ? <p role="alert">{error} Trying again every few seconds.</p> : <Loading>Loading the workshop…</Loading>}</main>;
   return (
-    <main className="login">
-      <form className="login-card" onSubmit={submit}>
-        <span className="plate big login-plate">TORQUEPOINT</span>
-        <h1>Workshop sign in</h1>
-        <p className="sub">Use the email and password the admin set up for you.</p>
-        <label className="field"><span>Email</span>
-          <input type="email" autoComplete="username" value={email} onChange={e => { setEmail(e.target.value); setError(''); }} required />
-        </label>
-        <label className="field"><span>Password</span>
-          <input type="password" autoComplete="current-password" value={password} onChange={e => { setPassword(e.target.value); setError(''); }} required />
-        </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn primary big">Sign in</button>
-      </form>
-      <aside className="demo">
-        <h2>Demo accounts</h2>
-        <p className="muted small">Tap one to fill it in. Open a second browser tab to be the admin and a mechanic side by side.</p>
-        <ul>
-          {demo.map(u => (
-            <li key={u.id}>
-              <button type="button" className="link" onClick={() => { setEmail(u.email); setPassword(u.password); setError(''); }}>
-                {u.name} <span className="muted">{u.role === 'admin' ? 'Admin' : 'Mechanic'}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-    </main>
+    <>
+      {(error || db.setup) && <p className="banner" role="alert"><TriangleAlert size={18} aria-hidden />{error ? `${error} Showing the last known jobs.` : db.setup}</p>}
+      {db.me.role === 'mechanic' ? <MechanicApp user={db.me} /> : <AdminApp user={db.me} />}
+    </>
   );
 }
 
-function App() {
-  const me = useMe();
-  if (!me) return <Login />;
-  return me.role === 'admin' ? <AdminApp user={me} /> : <MechanicApp user={me} />;
-}
-
-createRoot(document.getElementById('root')).render(<><App /><Toasts /></>);
+createRoot(document.getElementById('root')).render(<><App /><Overlays /></>);
